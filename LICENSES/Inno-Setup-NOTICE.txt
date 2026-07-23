@@ -1,0 +1,15 @@
+INNO SETUP BUILD-TOOL NOTICE
+
+Inno Setup 6.7 is used to compile the Windows installer. The Inno Setup compiler
+is a build tool and is not included in the installed application.
+
+Upstream license and ordering information:
+
+  https://jrsoftware.org/files/is/license.txt
+  https://jrsoftware.org/isorder.php
+
+The publisher asks commercial users to purchase a license. Before distributing
+the installer to customers, the company must review the then-current terms and
+complete any required purchase or approval. This notice does not replace the
+upstream license and is not legal advice.
+

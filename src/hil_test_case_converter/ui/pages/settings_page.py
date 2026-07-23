@@ -1,0 +1,407 @@
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLineEdit,
+    QPushButton,
+    QSpinBox,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..components import (
+    Card,
+    PageHeader,
+    ScrollPage,
+    StatusBadge,
+    make_button,
+    make_label,
+    themed_icon,
+)
+
+
+class SettingsPage(ScrollPage):
+    def __init__(
+        self,
+        state: Any,
+        service: Any,
+        theme_manager: Any,
+        settings: QSettings,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.state = state
+        self.service = service
+        self.theme_manager = theme_manager
+        self.settings = settings
+
+        header = PageHeader(
+            "Settings",
+            "Change the appearance or reset the sample workspace.",
+        )
+        self.content_layout.addWidget(header)
+
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.setAccessibleName(
+            "Appearance, local AI connection, and license information"
+        )
+        self.content_layout.addWidget(self.tabs)
+
+        general = QWidget()
+        general_layout = QVBoxLayout(general)
+        general_layout.setContentsMargins(12, 14, 12, 14)
+        general_layout.setSpacing(16)
+        self.tabs.addTab(general, "Appearance && demo")
+
+        appearance = Card(margins=(18, 16, 18, 16), spacing=13)
+        title = QHBoxLayout()
+        appearance_title = make_label("Appearance", "sectionTitle")
+        appearance_title.setToolTip(
+            "Theme and accent changes apply immediately and are remembered."
+        )
+        appearance_title.setAccessibleDescription(appearance_title.toolTip())
+        title.addWidget(appearance_title)
+        title.addStretch()
+        appearance.layout_.addLayout(title)
+        form = QFormLayout()
+        form.setSpacing(11)
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItem("Follow system", "system")
+        self.theme_combo.addItem("Dark", "dark")
+        self.theme_combo.addItem("Light", "light")
+        self.theme_combo.setAccessibleName("Application theme")
+        index = self.theme_combo.findData(self.theme_manager.mode)
+        self.theme_combo.setCurrentIndex(max(0, index))
+        form.addRow("Theme", self.theme_combo)
+
+        accent_widget = QWidget()
+        accent_layout = QHBoxLayout(accent_widget)
+        accent_layout.setContentsMargins(0, 0, 0, 0)
+        accent_layout.setSpacing(8)
+        self.accent_buttons: list[QPushButton] = []
+        for name, color in [
+            ("Engineering blue", "#2F6FED"),
+            ("Signal cyan", "#0891B2"),
+            ("Bench teal", "#0F8A7A"),
+            ("Indigo", "#5B5BD6"),
+        ]:
+            button = QPushButton()
+            button.setFixedSize(28, 28)
+            button.setToolTip(name)
+            button.setAccessibleName(f"Use {name} accent")
+            button.setAccessibleDescription(f"Accent color {color}")
+            button.setCheckable(True)
+            button.setProperty("accentColor", color)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(
+                f"QPushButton {{ background-color: {color}; border-radius: 14px; "
+                "border: 2px solid rgba(255, 255, 255, 0.72); color: white; "
+                "font-weight: 800; } "
+                "QPushButton:checked { border: 3px solid white; }"
+            )
+            button.clicked.connect(lambda _checked=False, value=color: self._set_accent(value))
+            self.accent_buttons.append(button)
+            accent_layout.addWidget(button)
+        custom = make_button("Custom…", "secondary")
+        custom.setAccessibleName("Choose a custom accent color")
+        custom.clicked.connect(self._choose_accent)
+        accent_layout.addWidget(custom)
+        accent_layout.addStretch()
+        form.addRow("Accent", accent_widget)
+        appearance.layout_.addLayout(form)
+        general_layout.addWidget(appearance)
+
+        behavior = Card(margins=(18, 16, 18, 16), spacing=12)
+        behavior_title = QHBoxLayout()
+        workspace_title = make_label("Sample workspace", "sectionTitle")
+        workspace_title.setToolTip(
+            "Restore the prepared rows, review findings, progress, and run history."
+        )
+        workspace_title.setAccessibleDescription(workspace_title.toolTip())
+        behavior_title.addWidget(workspace_title)
+        self.restore_workspace = QCheckBox("Restore the last workspace on launch")
+        self.restore_workspace.setChecked(True)
+        self.notifications = QCheckBox("Show success and warning notifications")
+        self.notifications.setChecked(True)
+        self.confirm_cancel = QCheckBox("Confirm before cancelling long operations")
+        self.confirm_cancel.setChecked(True)
+        for item in (self.restore_workspace, self.notifications, self.confirm_cancel):
+            item.setEnabled(False)
+            item.setToolTip("Shown as a future preference; not active in this UI prototype.")
+        reset = make_button(
+            "Reset demo workspace",
+            "danger",
+            icon=themed_icon("fa6s.rotate-left", "#EF4444"),
+            tooltip=(
+                "Return all demo rows, findings, progress, and run history "
+                "to their initial state."
+            ),
+        )
+        reset.clicked.connect(self._reset_demo)
+        behavior_title.addStretch(1)
+        behavior_title.addWidget(reset)
+        behavior.layout_.addLayout(behavior_title)
+        general_layout.addWidget(behavior)
+        general_layout.addStretch()
+
+        environment = QWidget()
+        environment_layout = QVBoxLayout(environment)
+        environment_layout.setContentsMargins(12, 14, 12, 14)
+        environment_layout.setSpacing(16)
+        self.tabs.addTab(environment, "AI && paths")
+
+        paths = Card(margins=(18, 16, 18, 16), spacing=12)
+        paths_title = QHBoxLayout()
+        paths_heading = make_label("Planned application paths", "sectionTitle")
+        paths_heading.setToolTip(
+            "Deployment examples only; the application does not read these locations."
+        )
+        paths_heading.setAccessibleDescription(paths_heading.toolTip())
+        paths_title.addWidget(paths_heading)
+        paths_title.addStretch()
+        paths_title.addWidget(StatusBadge("NOT ACTIVE", "neutral"))
+        paths.layout_.addLayout(paths_title)
+        path_form = QFormLayout()
+        path_form.setSpacing(10)
+        self.path_fields: dict[str, QLineEdit] = {}
+        for label, value in [
+            ("Templates", r"C:\ProgramData\HIL Converter\templates"),
+            ("Knowledge index", r"C:\ProgramData\HIL Converter\indexes\bms"),
+            ("Diagnostic logs", r"C:\ProgramData\HIL Converter\logs"),
+            ("Default exports", r"%USERPROFILE%\Documents\HIL Exports"),
+        ]:
+            edit = QLineEdit(value)
+            edit.setReadOnly(True)
+            edit.setToolTip("Preview value; filesystem access is not implemented.")
+            edit.setAccessibleName(f"Planned {label.lower()} path")
+            self.path_fields[label] = edit
+            path_form.addRow(label, edit)
+        paths.layout_.addLayout(path_form)
+        environment_layout.addWidget(paths)
+
+        runtime = Card(margins=(18, 16, 18, 16), spacing=12)
+        runtime_title = QHBoxLayout()
+        runtime_heading = make_label("Local AI connection", "sectionTitle")
+        runtime_heading.setToolTip(
+            "The model runs through Ollama on this computer. Remote endpoints are blocked."
+        )
+        runtime_heading.setAccessibleDescription(runtime_heading.toolTip())
+        runtime_title.addWidget(runtime_heading)
+        runtime_title.addStretch()
+        self.runtime_badge = StatusBadge("CHECKING", "info")
+        runtime_title.addWidget(self.runtime_badge)
+        runtime.layout_.addLayout(runtime_title)
+        runtime_form = QFormLayout()
+        runtime_form.setSpacing(10)
+        self.endpoint = QLineEdit(
+            str(getattr(self.state, "model_endpoint", "http://127.0.0.1:11434"))
+        )
+        self.endpoint.setAccessibleName("Local Ollama endpoint")
+        self.model = QComboBox()
+        self.model.addItem("Qwen3 14B Q4_K_M", "qwen3:14b")
+        self.model.addItem("Qwen3.6 27B", "qwen3.6:27b")
+        current_model = self.model.findData(
+            str(getattr(self.state, "model_id", "qwen3:14b"))
+        )
+        self.model.setCurrentIndex(max(0, current_model))
+        self.model.setAccessibleName("Local Qwen model")
+        self.logging = QComboBox()
+        self.logging.addItems(["Information", "Warning", "Debug (support only)"])
+        self.logging.setAccessibleName("Planned logging level")
+        self.context = QSpinBox()
+        self.context.setRange(4096, 131072)
+        self.context.setSingleStep(4096)
+        self.context.setValue(32768)
+        self.context.setSuffix(" tokens")
+        self.context.setAccessibleName("Planned model context size")
+        self.endpoint.setToolTip(
+            "Only http://127.0.0.1, localhost, or ::1 is accepted in this build."
+        )
+        self.logging.setEnabled(False)
+        self.context.setEnabled(False)
+        runtime_form.addRow("Ollama endpoint", self.endpoint)
+        runtime_form.addRow("Model", self.model)
+        runtime_form.addRow("Logging level", self.logging)
+        runtime_form.addRow("Model context", self.context)
+        runtime.layout_.addLayout(runtime_form)
+        connection_actions = QHBoxLayout()
+        connection_actions.addStretch(1)
+        self.save_ai = make_button(
+            "Save and check",
+            "primary",
+            icon=themed_icon("fa6s.plug-circle-check", "#FFFFFF"),
+        )
+        self.save_ai.setToolTip(
+            "Saves this local connection and verifies the Ollama runtime and model."
+        )
+        self.save_ai.clicked.connect(self._save_ai_connection)
+        connection_actions.addWidget(self.save_ai)
+        runtime.layout_.addLayout(connection_actions)
+        environment_layout.insertWidget(0, runtime)
+
+        admin = Card(margins=(18, 16, 18, 16), spacing=11)
+        admin_title = make_label("Future administrator controls", "sectionTitle")
+        admin_title.setToolTip(
+            "Product-review controls only; authentication and permissions are not implemented."
+        )
+        admin_title.setAccessibleDescription(admin_title.toolTip())
+        admin.layout_.addWidget(admin_title)
+        for label in [
+            "Allow approved model updates",
+            "Allow knowledge-document administration",
+            "Enable support diagnostic bundle",
+        ]:
+            checkbox = QCheckBox(label)
+            checkbox.setChecked(label != "Enable support diagnostic bundle")
+            checkbox.setEnabled(False)
+            checkbox.setToolTip("Future control; not active in this prototype.")
+            admin.layout_.addWidget(checkbox)
+        environment_layout.addWidget(admin)
+        environment_layout.addStretch()
+
+        about = QWidget()
+        about_layout = QVBoxLayout(about)
+        about_layout.setContentsMargins(12, 14, 12, 14)
+        about_layout.setSpacing(16)
+        self.tabs.addTab(about, "About && licenses")
+
+        product = Card(role="hero", horizontal=True, margins=(20, 18, 20, 18), spacing=16)
+        mark = make_label("HIL", "logo")
+        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mark.setFixedSize(54, 54)
+        product.layout_.addWidget(mark)
+        product_text = QVBoxLayout()
+        product_text.setSpacing(0)
+        product_title = make_label("HIL Test Case Converter", "title")
+        product_title.setToolTip(
+            "Interactive UI prototype · Version 0.1.0 · Python 3.11 · PySide6"
+        )
+        product_title.setAccessibleDescription(
+            "Version 0.1.0. Uses sample data with optional local Qwen analysis; "
+            "no customer-file parsing or Excel export."
+        )
+        product_text.addWidget(product_title)
+        product.layout_.addLayout(product_text, 1)
+        product.layout_.addWidget(StatusBadge("UI PROTOTYPE · 0.1.0", "info"))
+        about_layout.addWidget(product)
+
+        licenses = Card(margins=(18, 16, 18, 16), spacing=10)
+        licenses.layout_.addWidget(make_label("Third-party software", "sectionTitle"))
+        license_rows = [
+            ("PySide6 / Qt", "LGPLv3, GPLv3, or commercial license"),
+            ("PyQtDarkTheme", "MIT"),
+            ("QExtraWidgets", "MIT"),
+            ("QtAwesome", "MIT · Font Awesome attribution applies"),
+            ("Ollama (external)", "MIT repository · not bundled"),
+            ("Qwen3 14B (external)", "Apache 2.0 model · not bundled"),
+            ("Nuitka", "Build-time license and binary exception apply"),
+            ("Inno Setup", "Commercial distribution review required"),
+        ]
+        for library, license_text in license_rows:
+            row = QHBoxLayout()
+            row.addWidget(make_label(library, "body"))
+            row.addStretch()
+            row.addWidget(make_label(license_text, "muted"))
+            licenses.layout_.addLayout(row)
+        licenses.layout_.addWidget(
+            make_label(
+                "See THIRD_PARTY_NOTICES.md and LICENSES/ in the project for distribution details. "
+                "Company legal review remains required before customer release.",
+                "caption",
+                word_wrap=True,
+            )
+        )
+        about_layout.addWidget(licenses)
+        about_layout.addStretch()
+
+        self.theme_combo.currentIndexChanged.connect(self._theme_changed)
+        self.state.state_changed.connect(self._refresh_ai_connection)
+        self._refresh_accent_buttons()
+        self._refresh_ai_connection()
+
+    def _theme_changed(self) -> None:
+        mode = str(self.theme_combo.currentData())
+        self.theme_manager.apply(mode=mode)
+        self._emit_toast(f"Theme changed to {self.theme_combo.currentText()}.", "success")
+
+    def _set_accent(self, color: str) -> None:
+        self.theme_manager.apply(accent=color)
+        self._refresh_accent_buttons()
+        self._emit_toast("Application accent updated.", "success")
+
+    def _refresh_accent_buttons(self) -> None:
+        selected = str(self.theme_manager.accent).upper()
+        for button in self.accent_buttons:
+            color = str(button.property("accentColor")).upper()
+            checked = color == selected
+            button.setChecked(checked)
+            button.setText("✓" if checked else "")
+
+    def _choose_accent(self) -> None:
+        color = QColorDialog.getColor(
+            QColor(self.theme_manager.accent), self, "Choose accent color"
+        )
+        if color.isValid():
+            self._set_accent(color.name())
+
+    def _reset_demo(self) -> None:
+        self.service.reset()
+        self._emit_toast("Demo workspace restored to its initial state.", "success")
+
+    def _save_ai_connection(self) -> None:
+        endpoint = self.endpoint.text().strip()
+        model_id = str(self.model.currentData())
+        try:
+            configured = self.service.set_model_configuration(
+                endpoint=endpoint,
+                model_id=model_id,
+            )
+        except ValueError as exc:
+            self._emit_toast(str(exc), "error")
+            return
+        if not configured:
+            self._emit_toast(
+                "Live AI is disabled in this automated-test session.",
+                "info",
+            )
+            return
+        self.settings.setValue("model/endpoint", endpoint)
+        self.settings.setValue("model/id", model_id)
+        self.settings.sync()
+        self._emit_toast("Local AI connection saved; checking Ollama…", "info")
+
+    def _refresh_ai_connection(self) -> None:
+        if not hasattr(self, "runtime_badge"):
+            return
+        status = str(
+            getattr(
+                getattr(self.state, "model_status", ""),
+                "value",
+                getattr(self.state, "model_status", ""),
+            )
+        ).upper()
+        style = (
+            "success"
+            if status in {"READY", "RUNNING"}
+            else "info"
+            if status == "CHECKING"
+            else "warning"
+            if status == "STOPPED"
+            else "danger"
+        )
+        self.runtime_badge.set_status(style, status or "UNKNOWN")
+
+    def _emit_toast(self, message: str, level: str) -> None:
+        signal = getattr(self.state, "toast_requested", None)
+        if signal is not None:
+            signal.emit(message, level)

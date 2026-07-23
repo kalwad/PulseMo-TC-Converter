@@ -1,0 +1,25 @@
+NUITKA BUILD-TOOL NOTICE
+
+Nuitka 4.0 is used to produce the standalone Windows application. Nuitka itself
+is not intended to be shipped as an importable runtime package.
+
+Current Nuitka is licensed under the GNU Affero General Public License version
+3 with an upstream exception for created binaries/runtime code. The exception
+is intended to prevent Nuitka's license from imposing AGPL terms on user
+applications merely because they were compiled with Nuitka.
+
+Authoritative material:
+
+  https://github.com/Nuitka/Nuitka/blob/main/LICENSE.txt
+  https://github.com/Nuitka/Nuitka/blob/main/LICENSE-RUNTIME.txt
+  https://nuitka.net/doc/user-manual.html#license
+
+Historical Nuitka releases were licensed under Apache License 2.0. That
+historical classification must not be applied to the pinned Nuitka 4.0 build
+tool. The Windows build copies the exact installed Nuitka license and runtime
+exception into LICENSES/installed-package-licenses/.
+
+Review the generated standalone directory to ensure the Nuitka package itself
+was not unintentionally bundled and preserve any runtime notices required by
+the exception.
+

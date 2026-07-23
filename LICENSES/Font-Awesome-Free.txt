@@ -1,0 +1,23 @@
+FONT AWESOME FREE ATTRIBUTION
+
+Font Awesome Free is a project of Fonticons, Inc.
+
+  Project: https://fontawesome.com/
+  License: https://fontawesome.com/license/free
+
+Font Awesome Free uses different licenses for different asset types:
+
+  * Fonts: SIL Open Font License 1.1
+  * Icons packaged as SVG or JavaScript: Creative Commons Attribution 4.0
+  * Code: MIT License
+
+QtAwesome may redistribute Font Awesome Free font data. This application
+preserves this attribution and the upstream license material. The SIL OFL 1.1
+text is included as LICENSES/SIL-OFL-1.1.txt.
+
+Font Awesome and Fonticons are trademarks of Fonticons, Inc. Use of the assets
+does not imply endorsement by Fonticons, Inc.
+
+The exact Font Awesome version and asset types in a release must be determined
+from the bundled QtAwesome package and the final standalone-directory scan.
+

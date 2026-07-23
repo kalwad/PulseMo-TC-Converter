@@ -1,0 +1,19 @@
+PYTHON 3.11 RUNTIME NOTICE
+
+Python is Copyright © 2001–2023 Python Software Foundation; All Rights Reserved.
+
+Python 3.11 is distributed under the Python Software Foundation License and
+includes software under additional compatible licenses and acknowledgements.
+The authoritative license for the exact runtime is installed with CPython and
+is also available at:
+
+  https://docs.python.org/3.11/license.html
+
+The Windows packaging script copies the license file from the exact Python 3.11
+installation used to build the executable to:
+
+  LICENSES/Python-runtime.txt
+
+Preserve that generated file in every binary distribution. If the build cannot
+locate it, the output is not ready for customer release.
+

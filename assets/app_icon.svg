@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img"
+     aria-labelledby="title description">
+  <title id="title">HIL Test Case Converter application icon</title>
+  <desc id="description">A geometric HIL monogram on a charcoal rounded square.</desc>
+  <defs>
+    <linearGradient id="surface" x1="64" y1="40" x2="448" y2="472"
+                    gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1E293B"/>
+      <stop offset="1" stop-color="#0B1220"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="220" y1="126" x2="282" y2="386"
+                    gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#72A7FF"/>
+      <stop offset="1" stop-color="#2F6FED"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#020617"
+                    flood-opacity=".34"/>
+    </filter>
+  </defs>
+
+  <rect x="34" y="34" width="444" height="444" rx="104" fill="url(#surface)"
+        filter="url(#shadow)"/>
+  <rect x="35" y="35" width="442" height="442" rx="103" fill="none"
+        stroke="#FFFFFF" stroke-opacity=".10" stroke-width="2"/>
+  <path d="M88 160c0-39.8 32.2-72 72-72h192c39.8 0 72 32.2 72 72"
+        fill="none" stroke="#FFFFFF" stroke-opacity=".07" stroke-width="18"
+        stroke-linecap="round"/>
+
+  <!-- H -->
+  <path d="M116 158v196M188 158v196M116 256h72" fill="none"
+        stroke="#F8FAFC" stroke-width="34" stroke-linecap="round"
+        stroke-linejoin="round"/>
+
+  <!-- I: blue engineering accent -->
+  <path d="M255 158v196" fill="none" stroke="url(#accent)" stroke-width="36"
+        stroke-linecap="round"/>
+
+  <!-- L -->
+  <path d="M326 158v196h76" fill="none" stroke="#F8FAFC" stroke-width="34"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <circle cx="255" cy="416" r="8" fill="#2F6FED"/>
+</svg>
+

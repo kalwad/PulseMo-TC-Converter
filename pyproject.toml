@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hil-test-case-converter"
+version = "0.1.0"
+description = "UI-first desktop prototype for AI-assisted HIL test-case conversion."
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "PySide6==6.11.1",
+    "pyqtdarktheme==2.1.0",
+  "darkdetect==0.7.1",
+    "qextrawidgets==0.2.13",
+    "qtawesome==1.4.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3,<9",
+    "pytest-qt>=4.4,<5",
+    "ruff>=0.11,<1",
+]
+packaging = [
+    "Nuitka>=2.6,<5",
+    "ordered-set>=4.1,<5",
+    "zstandard>=0.23,<1",
+]
+
+[project.gui-scripts]
+hil-test-case-converter = "hil_test_case_converter.app:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+qt_api = "pyside6"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "B008", "UP042"]

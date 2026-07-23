@@ -1,0 +1,7 @@
+<RCC>
+  <qresource prefix="/hil">
+    <file alias="app_icon.svg">app_icon.svg</file>
+    <file alias="app_icon.ico">app_icon.ico</file>
+    <file alias="templates/TC1.xlsx">templates/TC1.xlsx</file>
+  </qresource>
+</RCC>

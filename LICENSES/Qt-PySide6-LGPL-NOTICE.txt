@@ -1,0 +1,41 @@
+QT / PYSIDE6 COMMUNITY-EDITION NOTICE
+
+HIL Test Case Converter uses Qt for Python (PySide6), Shiboken6, and Qt
+libraries. Copyright is held by The Qt Company Ltd. and other contributors.
+
+The Qt/PySide6 Community Edition is made available under open-source license
+options that include the GNU Lesser General Public License version 3 (LGPLv3)
+and GNU General Public License version 3 (GPLv3), depending on the component.
+Commercial licenses are available separately from The Qt Company.
+
+Upstream project and licensing information:
+  https://doc.qt.io/qtforpython-6/
+  https://www.qt.io/licensing/open-source-lgpl-obligations
+  https://www.gnu.org/licenses/lgpl-3.0.html
+  https://www.gnu.org/licenses/gpl-3.0.html
+
+Source code:
+  https://code.qt.io/cgit/pyside/pyside-setup.git/
+  https://code.qt.io/cgit/qt/
+  https://download.qt.io/
+
+The Windows build copies the complete license files supplied by the exact
+installed PySide6, PySide6-Essentials, PySide6-Addons, and Shiboken6 wheels into
+the installed LICENSES directory. Preserve those files.
+
+For an LGPL distribution, the release owner must, among other applicable
+requirements:
+
+  * ship eligible Qt/PySide libraries as replaceable shared libraries;
+  * permit reverse engineering to debug user modifications to those libraries;
+  * retain copyright and license notices;
+  * provide installation/relinking information when required; and
+  * provide the exact corresponding source for the shipped library versions by
+    a method that satisfies the LGPL/GPL terms.
+
+Do not assume that a web link alone satisfies every source-provision
+obligation. Record the exact Qt/PySide6 source archive and the approved source
+delivery method in the release evidence.
+
+This notice is informational and is not legal advice.
+

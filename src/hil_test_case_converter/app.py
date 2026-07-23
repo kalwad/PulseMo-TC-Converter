@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import sys
+from collections.abc import Sequence
+
+from PySide6.QtCore import QCoreApplication, QSettings, Qt, QTimer
+from PySide6.QtWidgets import QApplication
+
+from .core.ollama_service import OllamaClient, OllamaModelService
+from .core.services import DemoWorkflowService
+from .core.state import AppState
+from .ui.components import build_app_icon
+from .ui.main_window import MainWindow
+from .ui.theme import ThemeManager
+
+ORGANIZATION_NAME = "HIL Engineering Tools"
+APPLICATION_NAME = "HIL Test Case Converter"
+
+
+def create_application(
+    argv: Sequence[str] | None = None,
+    *,
+    settings: QSettings | None = None,
+    enable_live_model: bool = True,
+) -> tuple[QApplication, MainWindow]:
+    """Create the application graph without starting the event loop."""
+
+    QCoreApplication.setOrganizationName(ORGANIZATION_NAME)
+    QCoreApplication.setApplicationName(APPLICATION_NAME)
+    QCoreApplication.setApplicationVersion("0.1.0")
+    existing_app = QApplication.instance()
+    if existing_app is None:
+        QApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
+        app = QApplication(list(argv or sys.argv))
+    else:
+        app = existing_app
+    app.setApplicationDisplayName(APPLICATION_NAME)
+    app.setWindowIcon(build_app_icon())
+    app.setQuitOnLastWindowClosed(True)
+
+    app_settings = settings or QSettings()
+    theme_manager = ThemeManager(app, app_settings)
+    theme_manager.apply()
+    state = AppState()
+    model_service: OllamaModelService | None = None
+    if enable_live_model:
+        endpoint = str(
+            app_settings.value(
+                "model/endpoint",
+                OllamaClient.DEFAULT_ENDPOINT,
+            )
+        )
+        model_id = str(
+            app_settings.value(
+                "model/id",
+                OllamaClient.DEFAULT_MODEL_ID,
+            )
+        )
+        try:
+            client = OllamaClient(endpoint=endpoint, model_id=model_id)
+        except ValueError:
+            client = OllamaClient()
+        model_service = OllamaModelService(state, client)
+    service = DemoWorkflowService(state, model_service=model_service)
+    window = MainWindow(state, service, theme_manager, app_settings)
+
+    # Keep the graph discoverable for tests and future application integrations.
+    window.app_state = state
+    window.workflow_service = service
+    window.model_service = model_service
+    window.theme = theme_manager
+    if model_service is not None:
+        QTimer.singleShot(0, model_service.check_connection)
+    return app, window
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    app, window = create_application(argv)
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
