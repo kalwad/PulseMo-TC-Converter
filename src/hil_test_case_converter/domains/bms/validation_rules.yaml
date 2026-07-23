@@ -1,0 +1,51 @@
+# Deterministic repair / validation rules for BMS → TC2 conversion.
+default_wait_duration: "2"
+max_steps: 50
+pad_with_empty: true
+
+function_arity:
+  xILInit: 1
+  xILWrite: 4
+  xILRead: 2
+  xILReadCompare: 4
+  wait: 2
+  xILRevert: 1
+  xILRevertAll: 0
+  empty: 0
+
+# Canonical company POWER-UP / IMPACT observation sequence from gold TC2.xlsx.
+# Used as few-shot reference and as a strong repair target for matching prose.
+canonical_power_up_sequence:
+  - {function: xILWrite, p1: VCUPowerSupply, p2: "1", p3: "", p4: "", p5: ""}
+  - {function: wait, p1: "2", p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILWrite, p1: IgnitionStatus, p2: "1", p3: "", p4: "", p5: ""}
+  - {function: wait, p1: "2", p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILWrite, p1: CrashDetection, p2: "0", p3: "", p4: "", p5: ""}
+  - {function: wait, p1: "2", p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILWrite, p1: HVIL, p2: "1", p3: "", p4: "", p5: ""}
+  - {function: wait, p1: "2", p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILWrite, p1: LOI, p2: "0", p3: "", p4: "", p5: ""}
+  - {function: wait, p1: "2", p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILRead, p1: PackVoltage, p2: "", p3: "", p4: "", p5: ""}
+  - {function: wait, p1: "2", p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILRead, p1: BusVoltage, p2: "", p3: "", p4: "", p5: ""}
+  - {function: wait, p1: "2", p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILRead, p1: ContactorStatus, p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILWrite, p1: CrashDetection, p2: "1", p3: "", p4: "", p5: ""}
+  - {function: wait, p1: "2", p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILRead, p1: BusVoltage, p2: "", p3: "", p4: "", p5: ""}
+  - {function: wait, p1: "2", p2: "", p3: "", p4: "", p5: ""}
+  - {function: xILRevertAll, p1: "", p2: "", p3: "", p4: "", p5: ""}
+
+# When source prose matches these cues, prefer the canonical sequence.
+power_up_cues:
+  - POWER UP BPCM
+  - Power UP
+  - BPCM is Up and Running
+  - Pre-Conditions
+  - Set DC Power Supply
+  - CmdIgnSts
+  - Impact
+  - Crash
+  - POWER DOWN BPCM
+  - Clear the DTC

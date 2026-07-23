@@ -1,0 +1,2 @@
+ADDITIONAL_PROMPT_RULES = "Charging domain is not implemented in v1."
+SYSTEM_PROMPT = ADDITIONAL_PROMPT_RULES

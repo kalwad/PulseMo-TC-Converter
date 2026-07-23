@@ -1,0 +1,6 @@
+default_wait_duration: "2"
+max_steps: 50
+pad_with_empty: true
+function_arity: {}
+canonical_power_up_sequence: []
+power_up_cues: []

@@ -13,8 +13,8 @@ from .ui.components import build_app_icon
 from .ui.main_window import MainWindow
 from .ui.theme import ThemeManager
 
-ORGANIZATION_NAME = "HIL Engineering Tools"
-APPLICATION_NAME = "HIL Test Case Converter"
+ORGANIZATION_NAME = "Pulsemo"
+APPLICATION_NAME = "Conversion Studio"
 
 
 def create_application(
@@ -22,6 +22,7 @@ def create_application(
     *,
     settings: QSettings | None = None,
     enable_live_model: bool = True,
+    use_gold_workspace: bool = False,
 ) -> tuple[QApplication, MainWindow]:
     """Create the application graph without starting the event loop."""
 
@@ -43,7 +44,7 @@ def create_application(
     app_settings = settings or QSettings()
     theme_manager = ThemeManager(app, app_settings)
     theme_manager.apply()
-    state = AppState()
+    state = AppState(use_gold_workspace=use_gold_workspace)
     model_service: OllamaModelService | None = None
     if enable_live_model:
         endpoint = str(
@@ -77,7 +78,7 @@ def create_application(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    app, window = create_application(argv)
+    app, window = create_application(argv, use_gold_workspace=True)
     window.show()
     return app.exec()
 

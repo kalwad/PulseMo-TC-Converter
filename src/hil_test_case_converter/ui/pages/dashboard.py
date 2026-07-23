@@ -199,7 +199,7 @@ class DashboardPage(QWidget):
         title = QLabel("Workspace overview")
         title.setProperty("role", "pageTitle")
         title.setToolTip(
-            "Follow the guided demo from sample source rows to a reviewed TC1 output."
+            "Convert selected BMS procedures to company-standard TC2 with local Qwen."
         )
         title.setAccessibleDescription(title.toolTip())
         row.addWidget(title)
@@ -210,23 +210,33 @@ class DashboardPage(QWidget):
         card = QFrame()
         card.setProperty("role", "hero")
         layout = QHBoxLayout(card)
-        layout.setContentsMargins(22, 16, 22, 16)
+        layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(22)
 
-        mark = QLabel("HIL")
+        from hil_test_case_converter.ui.components import pulsemo_logo_pixmap
+
+        mark = QLabel()
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mark.setProperty("role", "monogram")
-        mark.setFixedSize(58, 58)
+        mark.setFixedSize(56, 56)
+        mark.setPixmap(pulsemo_logo_pixmap(56))
         layout.addWidget(mark)
 
         copy = QVBoxLayout()
-        copy.setSpacing(4)
+        copy.setSpacing(5)
         eyebrow = QLabel("START HERE")
         eyebrow.setProperty("role", "eyebrow")
-        name = QLabel("Review the prepared sample")
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
+        name = QLabel(
+            "Open the BMS workbook"
+            if bms_mode
+            else "Review the prepared sample"
+        )
         name.setProperty("role", "sectionTitle")
         name.setToolTip(
-            "A BMS example is ready. Choose the rows to include, then follow the workflow."
+            "Select BMS cases, run live Qwen Convert, review company-standard TC2, then export."
+            if bms_mode
+            else "A BMS example is ready. Choose the rows to include, then follow the workflow."
         )
         name.setAccessibleDescription(name.toolTip())
         self.workspace_detail = QLabel(
@@ -239,17 +249,23 @@ class DashboardPage(QWidget):
         layout.addLayout(copy, 1)
 
         action_box = QVBoxLayout()
-        action_box.setSpacing(7)
+        action_box.setSpacing(8)
         action_box.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        self.stage_badge = QLabel("READY TO EXPLORE")
+        self.stage_badge = QLabel("READY" if bms_mode else "READY TO EXPLORE")
         self.stage_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.stage_badge.setProperty("role", "statusBadge")
         self.stage_badge.setProperty("status", "success")
-        self.stage_detail = QLabel("Sample workspace is ready")
+        self.stage_detail = QLabel(
+            "BMS workspace ready for conversion"
+            if bms_mode
+            else "Sample workspace is ready"
+        )
         self.stage_detail.setProperty("role", "muted")
         self.stage_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.stage_detail.hide()
-        start_button = QPushButton("Open sample workbook  →")
+        start_button = QPushButton(
+            "Open BMS workbook  →" if bms_mode else "Open sample workbook  →"
+        )
         start_button.setProperty("role", "primary")
         start_button.setAccessibleName("Import workbook")
         start_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -265,11 +281,15 @@ class DashboardPage(QWidget):
         card = QFrame()
         card.setProperty("role", "card")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
         heading = QHBoxLayout()
-        title = QLabel("Recent demo activity")
+        title = QLabel(
+            "Recent conversion activity"
+            if getattr(self.state, "workspace_mode", "") == "bms"
+            else "Recent demo activity"
+        )
         title.setProperty("role", "sectionTitle")
         heading.addWidget(title)
         heading.addStretch(1)

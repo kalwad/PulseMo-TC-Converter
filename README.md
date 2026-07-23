@@ -90,6 +90,29 @@ Run the test suite with:
 python -m pytest
 ```
 
+## Core conversion pipeline (BMS → TC2)
+
+The GUI remains a Phase-1 demo. The production conversion path is a CLI pipeline
+that reads a customer BMS workbook, converts mapped cases with local Qwen
+(Ollama), writes **TC2** layout (steps as columns), and scores against gold
+`TC2.xlsx`.
+
+```bash
+# Deterministic path (no Ollama) — useful for verifying I/O + gold scoring
+python scripts/run_pipeline.py --no-model
+
+# Live local Qwen (default model: qwen3:14b; keep num_ctx modest on 24 GB Macs)
+python scripts/run_pipeline.py --model qwen3:14b --context-size 4096
+
+# Gold round-trip sanity check (must report 100%)
+python scripts/run_pipeline.py --roundtrip-only
+```
+
+Gold mapping lives in [`assets/gold/manifest.json`](assets/gold/manifest.json).
+Domain adapters follow the SRS layout under
+[`src/hil_test_case_converter/domains/`](src/hil_test_case_converter/domains/)
+(BMS implemented; Charging/ADAS placeholders).
+
 ## Explore the prototype
 
 After launch, select **Guide** in the header or press **F1**. The guide explains

@@ -22,6 +22,7 @@ from .domain import (
     WorkflowStage,
 )
 from .fixtures import build_demo_fixture
+from .gold_workspace import build_bms_workspace
 
 
 class AppState(QObject):
@@ -48,15 +49,65 @@ class AppState(QObject):
     export_completed = Signal(bool, str)
     toast_requested = Signal(str, str)
     navigation_requested = Signal(str)
+    accuracy_changed = Signal()
+    conversion_lock_changed = Signal(bool)
 
     def __init__(
         self,
         fixture: DemoFixture | None = None,
         parent: QObject | None = None,
+        *,
+        use_gold_workspace: bool = False,
+        use_bms_workspace: bool | None = None,
     ) -> None:
         super().__init__(parent)
         self._last_export_eligibility = False
-        self._apply_fixture(fixture or build_demo_fixture(), emit=False)
+        # Format example from TC2.xlsx (not expected answers).
+        self.format_reference_steps: list[ProposedStep] = []
+        self.gold_steps: list[ProposedStep] = []  # alias kept for older Review code
+        self.accuracy_report = None
+        self.accuracy_percent = 0.0
+        self.compliance_summary: dict[str, int] = {
+            "case_count": 0,
+            "step_count": 0,
+            "issue_count": 0,
+            "compliant_steps": 0,
+        }
+        self.workspace_mode = "demo"
+        self.conversion_completed = False
+        self.conversion_case_timings: list[dict[str, object]] = []
+        self.conversion_total_seconds = 0.0
+        self.conversion_current_case = ""
+        self.conversion_case_index = 0
+        self.conversion_case_total = 0
+        self.conversion_case_elapsed_seconds = 0.0
+        self.input_workbook_path = ""
+        load_bms = use_bms_workspace if use_bms_workspace is not None else use_gold_workspace
+        if fixture is not None:
+            self._apply_fixture(fixture, emit=False)
+        elif load_bms:
+            try:
+                bms_fixture, format_steps, _blocks = build_bms_workspace()
+                self._apply_fixture(bms_fixture, emit=False)
+                self.format_reference_steps = format_steps
+                self.gold_steps = format_steps
+                self.workspace_mode = "bms"
+                self.conversion_completed = False
+                self.current_action = (
+                    f"BMS workbook ready · {self.selected_row_count} cases selected · "
+                    "run Convert for live Qwen → TC2"
+                )
+                from hil_test_case_converter.core.gold_workspace import DEFAULT_INPUT
+
+                self.input_workbook_path = str(DEFAULT_INPUT)
+            except Exception as exc:  # noqa: BLE001 — fall back to demo fixture
+                self._apply_fixture(build_demo_fixture(), emit=False)
+                self.workspace_mode = "demo"
+                self.conversion_completed = True  # demo ships with proposed steps
+                self.current_action = f"Demo workspace ready (BMS load failed: {exc})"
+        else:
+            self._apply_fixture(build_demo_fixture(), emit=False)
+            self.conversion_completed = True  # demo fixture already has review steps
         self._last_export_eligibility = self.export_eligible
 
     def _apply_fixture(self, fixture: DemoFixture, *, emit: bool) -> None:
@@ -74,7 +125,7 @@ class AppState(QObject):
             "Standardize engineering units": True,
             "Suggest corrections for review": True,
             "Prevent export while critical issues remain": True,
-            "Fill unused TC1 rows through step 100": False,
+            "Fill unused TC2 step columns with empty": True,
         }
         self.variable_count = fixture.variable_count
         self.variable_categories = fixture.variable_categories
@@ -92,12 +143,12 @@ class AppState(QObject):
 
         self.workflow_stage = WorkflowStage.READY
         self.progress = 0
-        self.current_action = "Demo workspace ready"
+        self.current_action = "Workspace ready"
         self.is_running = False
         self.elapsed_seconds = 0
         self.model_status = ModelStatus.READY
-        self.model_name = "Qwen3 14B Q4_K_M"
-        self.model_id = "qwen3:14b"
+        self.model_name = "Qwen3 4B"
+        self.model_id = "qwen3:4b"
         self.model_endpoint = "http://127.0.0.1:11434"
         self.model_provider = "Ollama"
         self.model_runtime_version = ""
@@ -105,12 +156,20 @@ class AppState(QObject):
         self.model_last_error = ""
         self.agent_last_result = None
         self.approved_models = (
+            "Qwen3 4B",
+            "Qwen3 8B",
             "Qwen3 14B Q4_K_M",
             "Qwen3.6 27B",
         )
         self.export_succeeded = False
         self.last_export_path = ""
         self.source_selection_mode = "all"
+        # BMS mode clears conversion results on fixture reload.
+        if getattr(self, "workspace_mode", "demo") == "bms":
+            self.conversion_completed = False
+            self.proposed_steps = list(fixture.proposed_steps)
+            self.conversion_case_timings = []
+            self.conversion_total_seconds = 0.0
 
         if emit:
             self.source_rows_changed.emit()
@@ -121,6 +180,7 @@ class AppState(QObject):
             self.model_status_changed.emit(self.model_status)
             self.workflow_changed.emit(self.workflow_stage)
             self.progress_changed.emit(self.progress, self.current_action)
+            self.accuracy_changed.emit()
             self.reset_completed.emit()
             self.state_changed.emit()
             self._emit_eligibility_if_changed(force=True)
@@ -204,19 +264,15 @@ class AppState(QObject):
 
     @property
     def export_configuration_blockers(self) -> tuple[str, ...]:
-        """Explain stale or incomplete setup that makes the review output unsafe.
-
-        The demo starts with a populated review fixture, so completing a timer
-        run is intentionally not required.  The fixture must still agree with
-        the *current* row and library scope before the Export page may present a
-        ready state.
-        """
+        """Explain setup that makes the review output unsafe to export."""
 
         blockers: list[str] = []
+        if self.workspace_mode == "bms" and not self.conversion_completed:
+            blockers.append("Run Convert so live Qwen can build TC2 steps.")
         if not self.proposed_steps:
-            blockers.append("No proposed TC1 steps are available.")
+            blockers.append("No proposed TC2 steps are available.")
         if self.selected_row_count <= 0:
-            blockers.append("Select at least one source row.")
+            blockers.append("Select at least one source case.")
         if self.enabled_variable_count <= 0:
             blockers.append("Enable at least one BMS signal group.")
 
@@ -232,7 +288,7 @@ class AppState(QObject):
         }
         disabled_used = sorted(used_functions - enabled_functions)
         if not enabled_functions:
-            blockers.append("Enable the approved TC1 functions used by the proposal.")
+            blockers.append("Enable the approved TC2 functions used by the proposal.")
         elif disabled_used:
             names = ", ".join(disabled_used[:3])
             suffix = f" and {len(disabled_used) - 3} more" if len(disabled_used) > 3 else ""
@@ -243,10 +299,18 @@ class AppState(QObject):
     def export_blocking_reasons(self) -> tuple[str, ...]:
         reasons = list(self.export_configuration_blockers)
         if self.is_running:
-            reasons.append("Wait for the current demo conversion to finish or cancel it.")
+            reasons.append("Wait for the current conversion to finish or cancel it.")
         if any(issue.blocking for issue in self.issues):
             reasons.append("Resolve all critical and review-required findings.")
         return tuple(reasons)
+
+    def set_conversion_completed(self, completed: bool) -> None:
+        if self.conversion_completed == completed:
+            return
+        self.conversion_completed = completed
+        self.conversion_lock_changed.emit(completed)
+        self.state_changed.emit()
+        self._emit_eligibility_if_changed(force=True)
 
     def step_by_number(self, step_number: int) -> ProposedStep | None:
         return next(
@@ -425,9 +489,56 @@ class AppState(QObject):
         self._emit_eligibility_if_changed()
 
     def reset(self, fixture: DemoFixture | None = None) -> None:
-        """Restore a fresh demo snapshot and notify every interested page."""
+        """Restore a fresh workspace snapshot and notify every interested page."""
 
-        self._apply_fixture(fixture or build_demo_fixture(), emit=True)
+        if fixture is not None:
+            self.format_reference_steps = []
+            self.gold_steps = []
+            self.accuracy_report = None
+            self.accuracy_percent = 0.0
+            self.workspace_mode = "demo"
+            self.conversion_completed = True
+            self._apply_fixture(fixture, emit=True)
+            return
+        if self.workspace_mode == "bms":
+            try:
+                bms_fixture, format_steps, _blocks = build_bms_workspace()
+                self._apply_fixture(bms_fixture, emit=False)
+                self.format_reference_steps = format_steps
+                self.gold_steps = format_steps
+                self.accuracy_report = None
+                self.accuracy_percent = 0.0
+                self.workspace_mode = "bms"
+                self.conversion_completed = False
+                self.conversion_case_timings = []
+                self.conversion_total_seconds = 0.0
+                self.current_action = (
+                    f"BMS workbook ready · {self.selected_row_count} cases selected · "
+                    "run Convert for live Qwen → TC2"
+                )
+                self.source_rows_changed.emit()
+                self.steps_changed.emit()
+                self.issues_changed.emit()
+                self.documents_changed.emit()
+                self.runs_changed.emit()
+                self.model_status_changed.emit(self.model_status)
+                self.workflow_changed.emit(self.workflow_stage)
+                self.progress_changed.emit(self.progress, self.current_action)
+                self.accuracy_changed.emit()
+                self.conversion_lock_changed.emit(False)
+                self.reset_completed.emit()
+                self.state_changed.emit()
+                self._emit_eligibility_if_changed(force=True)
+                return
+            except Exception:  # noqa: BLE001
+                self.workspace_mode = "demo"
+        self.format_reference_steps = []
+        self.gold_steps = []
+        self.accuracy_report = None
+        self.accuracy_percent = 0.0
+        self.workspace_mode = "demo"
+        self.conversion_completed = True
+        self._apply_fixture(build_demo_fixture(), emit=True)
 
     def _emit_eligibility_if_changed(self, *, force: bool = False) -> None:
         eligible = self.export_eligible

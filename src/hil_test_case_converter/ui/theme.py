@@ -1,13 +1,21 @@
+"""Enterprise visual system for the HIL Test Case Converter."""
+
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import darkdetect
 import qdarktheme
 from PySide6.QtCore import QObject, QSettings, Signal
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication
+
+# Pulsemo brand accent — electric cyan (site --accent: hsl(180 100% 45%)).
+# Used sparingly on black/near-black surfaces.
+DEFAULT_ACCENT = "#00D6D8"
+PRODUCT_NAME = "Conversion Studio"
+COMPANY_NAME = "Pulsemo"
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,45 +32,91 @@ class ThemeTokens:
     text: str
     text_muted: str
     text_faint: str
-    success: str = "#22C55E"
-    warning: str = "#F59E0B"
-    danger: str = "#EF4444"
-    info: str = "#38BDF8"
+    canvas_tint: str
+    success: str = "#1F8A4C"
+    warning: str = "#B7791F"
+    danger: str = "#C53030"
+    info: str = "#2B6CB0"
 
 
+# Light mode mirrors pulsemo.com content sections (soft gray + deep navy).
 LIGHT_TOKENS = ThemeTokens(
-    background="#F4F7FB",
+    background="#F8F9FA",
     surface="#FFFFFF",
-    surface_alt="#F7F9FC",
+    surface_alt="#F1F4F7",
     surface_raised="#FFFFFF",
-    sidebar="#101725",
-    sidebar_hover="#1A2536",
-    sidebar_active="#1D3556",
-    border="#DCE4EE",
-    border_strong="#C5D0DE",
-    text="#172131",
-    text_muted="#5A6879",
-    text_faint="#66758A",
-    success="#15803D",
-    warning="#985500",
-    danger="#C81E1E",
-    info="#0369A1",
+    sidebar="#000000",
+    sidebar_hover="#0A121C",
+    sidebar_active="#001933",
+    border="#CDD8E4",
+    border_strong="#B5C4D4",
+    text="#001933",
+    text_muted="#3D5570",
+    text_faint="#6B8299",
+    canvas_tint="#E8EEF4",
+    success="#157A3F",
+    warning="#9A6700",
+    danger="#B42318",
+    info="#00264C",
 )
 
+# Dark mode: unified near-black family (no cold grey canvas fighting pure black).
 DARK_TOKENS = ThemeTokens(
-    background="#0A1019",
-    surface="#111A26",
-    surface_alt="#162230",
-    surface_raised="#1A2737",
-    sidebar="#080E17",
-    sidebar_hover="#131F30",
-    sidebar_active="#173252",
-    border="#263548",
-    border_strong="#3A4B60",
-    text="#EEF3F9",
-    text_muted="#A3B0C0",
-    text_faint="#748296",
+    background="#070809",
+    surface="#0C0D10",
+    surface_alt="#101114",
+    surface_raised="#15171C",
+    sidebar="#070809",
+    sidebar_hover="#12141A",
+    sidebar_active="#171A22",
+    border="#22252C",
+    border_strong="#2E323C",
+    text="#F2F4F7",
+    text_muted="#A0A8B4",
+    text_faint="#6F7682",
+    canvas_tint="#070809",
+    success="#3DBE6E",
+    warning="#E3A008",
+    danger="#F04438",
+    info="#4DB8FF",
 )
+
+
+def _font_dir() -> Path:
+    here = Path(__file__).resolve()
+    candidates = [
+        here.parents[3] / "assets" / "fonts",
+        Path.cwd() / "assets" / "fonts",
+    ]
+    for path in candidates:
+        if path.is_dir():
+            return path
+    return candidates[0]
+
+
+def register_application_fonts() -> str:
+    """Load bundled IBM Plex and return the family name for QSS."""
+
+    font_dir = _font_dir()
+    loaded_families: list[str] = []
+    for filename in (
+        "IBMPlexSans-Regular.otf",
+        "IBMPlexSans-Text.otf",
+        "IBMPlexSans-Medium.otf",
+        "IBMPlexSans-SemiBold.otf",
+        "IBMPlexSans-Bold.otf",
+        "IBMPlexMono-Regular.otf",
+        "IBMPlexMono-Medium.otf",
+    ):
+        path = font_dir / filename
+        if not path.is_file():
+            continue
+        font_id = QFontDatabase.addApplicationFont(str(path))
+        if font_id >= 0:
+            loaded_families.extend(QFontDatabase.applicationFontFamilies(font_id))
+    if any("IBM Plex Sans" in family for family in loaded_families):
+        return "IBM Plex Sans"
+    return "Segoe UI"
 
 
 class ThemeManager(QObject):
@@ -74,12 +128,16 @@ class ThemeManager(QObject):
         super().__init__()
         self._app = app
         self._settings = settings
-        self.mode = str(settings.value("appearance/theme", "system"))
-        self.accent = str(settings.value("appearance/accent", "#2F6FED"))
+        self._font_family = register_application_fonts()
+        self.mode = str(settings.value("appearance/theme", "dark"))
+        self.accent = str(settings.value("appearance/accent", DEFAULT_ACCENT))
         if self.mode not in {"system", "dark", "light"}:
-            self.mode = "system"
+            self.mode = "dark"
         if not QColor(self.accent).isValid():
-            self.accent = "#2F6FED"
+            self.accent = DEFAULT_ACCENT
+        # Migrate prior default accents to Pulsemo cyan.
+        if self.accent.upper() in {"#2F6FED", "#0C6B7A", "#0E7490"}:
+            self.accent = DEFAULT_ACCENT
 
     @property
     def effective_mode(self) -> str:
@@ -103,10 +161,13 @@ class ThemeManager(QObject):
             self.accent = QColor(accent).name().upper()
 
         effective = self.effective_mode
+        app_font = QFont(self._font_family, 12)
+        app_font.setStyleHint(QFont.StyleHint.SansSerif)
+        self._app.setFont(app_font)
         qdarktheme.setup_theme(
             effective,
             custom_colors={"primary": self.accent},
-            additional_qss=self._build_qss(self.tokens, self.accent),
+            additional_qss=self._build_qss(self.tokens, self.accent, self._font_family),
         )
         self._settings.setValue("appearance/theme", self.mode)
         self._settings.setValue("appearance/accent", self.accent)
@@ -119,38 +180,30 @@ class ThemeManager(QObject):
         self.changed.emit(self.mode, self.accent)
 
     @staticmethod
-    def _build_qss(t: ThemeTokens, accent: str) -> str:
-        accent_hover = QColor(accent).lighter(112).name()
-        accent_pressed = QColor(accent).darker(112).name()
+    def _build_qss(t: ThemeTokens, accent: str, font_family: str) -> str:
+        accent_hover = QColor(accent).lighter(110).name()
+        accent_pressed = QColor(accent).darker(114).name()
         accent_soft = QColor(accent)
-        accent_soft.setAlpha(35)
+        accent_soft.setAlpha(22)
         accent_soft_rgba = (
             f"rgba({accent_soft.red()}, {accent_soft.green()}, "
             f"{accent_soft.blue()}, {accent_soft.alpha()})"
         )
-        success_soft = "rgba(34, 197, 94, 0.14)"
-        warning_soft = "rgba(245, 158, 11, 0.15)"
-        danger_soft = "rgba(239, 68, 68, 0.14)"
-        info_soft = "rgba(56, 189, 248, 0.14)"
-        # Windows uses the requested enterprise system face. Other platforms keep
-        # Qt's native application font so local review builds do not substitute or
-        # warn about a Windows-only family.
-        application_font = (
-            '* { font-family: "Segoe UI"; }'
-            if sys.platform.startswith("win")
-            else ""
-        )
-        monospace_font = (
-            '"Cascadia Mono"'
-            if sys.platform.startswith("win")
-            else '"Menlo"'
-            if sys.platform == "darwin"
-            else "monospace"
-        )
+        # Primary buttons stay deep navy so cyan never floods the UI.
+        primary_fill = "#00264C"
+        primary_hover = "#00366A"
+        primary_pressed = "#001933"
+        success_soft = "rgba(31, 138, 76, 0.12)"
+        warning_soft = "rgba(183, 121, 31, 0.14)"
+        danger_soft = "rgba(197, 48, 48, 0.12)"
+        info_soft = "rgba(43, 108, 176, 0.12)"
+        monospace = '"IBM Plex Mono", "Menlo", "Cascadia Mono", monospace'
         return f"""
-        {application_font}
+        * {{
+            font-family: "{font_family}";
+        }}
         QWidget {{
-            font-size: 12px;
+            font-size: 12.5px;
         }}
         QMainWindow, QWidget#appRoot, QWidget[role="page"],
         QWidget[role="pageCanvas"], QWidget[page="true"] {{
@@ -174,9 +227,18 @@ class ThemeManager(QObject):
         QFrame#sidebar {{
             background-color: {t.sidebar};
             border: none;
+            border-right: 1px solid rgba(255, 255, 255, 0.06);
         }}
-        QWidget#sidebarBrandCopy, QWidget#sidebarDemoCopy,
-        QWidget#workflowHintBox {{
+        /* Keep the rail seamless — no grey panels behind brand chrome. */
+        QWidget#brandBlock,
+        QWidget#sidebarBrandCopy,
+        QWidget#sidebarDemoCopy,
+        QWidget#workflowHintBox,
+        QFrame#sidebar QLabel {{
+            background-color: transparent;
+            border: none;
+        }}
+        QFrame#sidebar QPushButton[role="sidebarControl"] {{
             background-color: transparent;
         }}
         QFrame#appHeader {{
@@ -187,7 +249,7 @@ class ThemeManager(QObject):
         QFrame#demoModeBanner, QFrame[role="demoBanner"] {{
             background-color: {warning_soft};
             border: none;
-            border-bottom: 1px solid rgba(245, 158, 11, 0.32);
+            border-bottom: 1px solid rgba(183, 121, 31, 0.28);
         }}
         QFrame#workflowGuide, QFrame[role="workflowGuide"] {{
             background-color: {t.surface};
@@ -200,59 +262,60 @@ class ThemeManager(QObject):
             border-top: 1px solid {t.border};
         }}
         QFrame[role="sidebarSeparator"] {{
-            background-color: rgba(255, 255, 255, 0.10);
+            background-color: rgba(255, 255, 255, 0.08);
             border: none;
         }}
         QFrame[role="sidebarDemo"] {{
-            background-color: rgba(245, 158, 11, 0.07);
-            border: 1px solid rgba(245, 158, 11, 0.18);
-            border-radius: 10px;
+            background-color: rgba(12, 107, 122, 0.12);
+            border: 1px solid rgba(12, 107, 122, 0.28);
+            border-radius: 8px;
         }}
         QFrame[role="card"] {{
             background-color: {t.surface};
             border: 1px solid {t.border};
-            border-radius: 12px;
+            border-radius: 8px;
         }}
         QFrame[role="softCard"] {{
             background-color: {t.surface_alt};
             border: 1px solid {t.border};
-            border-radius: 10px;
+            border-radius: 8px;
         }}
         QFrame[role="hero"] {{
             background-color: {t.surface};
             border: 1px solid {t.border};
-            border-left: 4px solid {accent};
-            border-radius: 14px;
+            border-left: 3px solid {accent};
+            border-radius: 8px;
         }}
         QFrame[role="heroCard"] {{
             background-color: {t.surface};
             border: 1px solid {t.border};
-            border-left: 4px solid {accent};
-            border-radius: 14px;
+            border-left: 3px solid {accent};
+            border-radius: 8px;
         }}
         QFrame[role="heroInset"] {{
             background-color: {accent_soft_rgba};
             border: 1px solid {t.border_strong};
-            border-radius: 10px;
+            border-radius: 8px;
         }}
         QFrame[role="inset"], QFrame[role="toolbar"] {{
             background-color: {t.surface_alt};
             border: 1px solid {t.border};
-            border-radius: 9px;
+            border-radius: 8px;
         }}
         QFrame[role="dropZone"] {{
             background-color: {t.surface_alt};
-            border: 2px dashed {t.border_strong};
-            border-radius: 12px;
+            border: 1px dashed {t.border_strong};
+            border-radius: 8px;
         }}
         QFrame[role="dropZone"]:hover, QFrame[role="dropZone"][dragActive="true"] {{
             background-color: {accent_soft_rgba};
             border-color: {accent};
+            border-style: solid;
         }}
         QFrame[role="metric"] {{
             background-color: {t.surface};
             border: 1px solid {t.border};
-            border-radius: 12px;
+            border-radius: 8px;
         }}
         QFrame[role="metric"]:hover {{
             border-color: {t.border_strong};
@@ -261,214 +324,227 @@ class ThemeManager(QObject):
         QFrame[role="accentPanel"] {{
             background-color: {accent_soft_rgba};
             border: 1px solid {accent};
-            border-radius: 12px;
+            border-radius: 8px;
         }}
         QFrame[role="demoNotice"] {{
             background-color: {warning_soft};
-            border: 1px solid rgba(245, 158, 11, 0.34);
-            border-radius: 11px;
+            border: 1px solid rgba(183, 121, 31, 0.30);
+            border-radius: 8px;
         }}
         QLabel {{
             color: {t.text};
             background: transparent;
         }}
         QLabel[role="pageTitle"] {{
-            font-size: 25px;
-            font-weight: 700;
+            font-size: 24px;
+            font-weight: 600;
+            letter-spacing: -0.25px;
         }}
         QLabel[role="sectionTitle"] {{
-            font-size: 15px;
-            font-weight: 650;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: -0.05px;
         }}
         QLabel[role="title"] {{
-            font-size: 16px;
-            font-weight: 650;
+            font-size: 14px;
+            font-weight: 600;
         }}
         QLabel[role="headerTitle"] {{
             color: {t.text};
             font-size: 14px;
-            font-weight: 700;
+            font-weight: 600;
+            letter-spacing: -0.1px;
         }}
         QLabel[role="body"] {{
             color: {t.text};
-            font-size: 13px;
+            font-size: 12.5px;
+            font-weight: 500;
         }}
         QLabel[role="bodyStrong"] {{
             color: {t.text};
-            font-size: 12px;
-            font-weight: 650;
+            font-size: 12.5px;
+            font-weight: 600;
         }}
         QLabel[role="fieldLabel"] {{
             color: {t.text_muted};
             font-size: 11px;
-            font-weight: 650;
+            font-weight: 600;
+            letter-spacing: 0.25px;
         }}
         QLabel[role="eyebrow"] {{
-            color: {t.text_faint};
+            color: {accent};
             font-size: 10px;
             font-weight: 700;
-            letter-spacing: 0.6px;
+            letter-spacing: 1.2px;
         }}
         QLabel[role="muted"] {{
             color: {t.text_muted};
-            font-size: 12px;
+            font-size: 12.5px;
+            font-weight: 500;
         }}
         QLabel[role="caption"] {{
             color: {t.text_faint};
             font-size: 11px;
-            font-weight: 550;
+            font-weight: 500;
         }}
         QLabel[role="metricValue"] {{
-            font-size: 25px;
-            font-weight: 720;
+            font-size: 28px;
+            font-weight: 600;
+            letter-spacing: -0.6px;
         }}
         QLabel[role="metricLabel"] {{
             color: {t.text_muted};
-            font-size: 12px;
-            font-weight: 550;
-        }}
-        QLabel[role="mono"] {{
-            font-family: {monospace_font};
-            font-size: 11px;
-        }}
-        QLabel[role="sidebarBrand"] {{
-            color: #FFFFFF;
-            font-size: 15px;
-            font-weight: 700;
-        }}
-        QLabel[role="sidebarCaption"] {{
-            color: #8FA1B7;
-            font-size: 9px;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-        }}
-        QLabel[role="sidebarBody"] {{
-            color: #E6EDF6;
             font-size: 11px;
             font-weight: 600;
+            letter-spacing: 0.3px;
+        }}
+        QLabel[role="mono"] {{
+            font-family: {monospace};
+            font-size: 11.5px;
+        }}
+        QLabel[role="sidebarBrand"] {{
+            color: #F2F5F8;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: -0.05px;
+        }}
+        QLabel[role="sidebarCaption"] {{
+            color: #8A9AAB;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+        }}
+        QLabel[role="sidebarBody"] {{
+            color: #E4EDF6;
+            font-size: 12px;
+            font-weight: 500;
         }}
         QLabel[role="statusText"] {{
             color: {t.text_muted};
-            font-size: 11px;
+            font-size: 11.5px;
         }}
         QLabel[role="statusMode"] {{
             color: {t.text_faint};
             font-size: 9px;
             font-weight: 700;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.7px;
         }}
         QLabel[role="demoBannerTitle"] {{
             color: {t.warning};
             font-size: 10px;
-            font-weight: 800;
-            letter-spacing: 0.5px;
+            font-weight: 700;
+            letter-spacing: 0.7px;
         }}
         QLabel[role="demoBannerBody"] {{
             color: {t.text_muted};
-            font-size: 11px;
-            font-weight: 550;
+            font-size: 11.5px;
+            font-weight: 500;
         }}
         QLabel[role="workflowHint"] {{
             color: {t.text_muted};
-            font-size: 11px;
-            font-weight: 600;
+            font-size: 11.5px;
+            font-weight: 500;
         }}
         QLabel[role="workflowConnector"] {{
             color: {t.text_faint};
-            font-size: 17px;
+            font-size: 16px;
             font-weight: 500;
         }}
         QLabel[role="dialogTitle"] {{
             color: {t.text};
             font-size: 20px;
-            font-weight: 720;
+            font-weight: 600;
+            letter-spacing: -0.2px;
         }}
         QLabel[role="guideMark"] {{
             color: #FFFFFF;
             background-color: {accent};
-            border-radius: 12px;
-            font-size: 19px;
-            font-weight: 800;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 700;
         }}
         QLabel[role="stepNumber"] {{
             color: {accent};
             background-color: {accent_soft_rgba};
             border: 1px solid {accent};
-            border-radius: 15px;
+            border-radius: 12px;
             font-size: 11px;
-            font-weight: 800;
+            font-weight: 700;
         }}
         QLabel[role="capabilityMarker"] {{
             font-size: 13px;
-            font-weight: 800;
+            font-weight: 700;
         }}
         QLabel[role="logo"] {{
             color: #FFFFFF;
-            background-color: {accent};
-            border-radius: 9px;
-            font-size: 14px;
-            font-weight: 800;
+            background-color: transparent;
+            border-radius: 0px;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
         }}
         QLabel[role="monogram"] {{
             color: #FFFFFF;
-            background-color: {accent};
-            border: 1px solid {accent_hover};
-            border-radius: 11px;
-            font-size: 14px;
-            font-weight: 800;
+            background-color: transparent;
+            border: none;
+            border-radius: 0px;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
         }}
         QLabel[role="dropIcon"] {{
             color: {accent};
-            font-size: 27px;
-            font-weight: 700;
+            font-size: 26px;
+            font-weight: 600;
         }}
         QLabel[role="link"] {{
             color: {accent};
-            font-size: 11px;
-            font-weight: 700;
+            font-size: 11.5px;
+            font-weight: 600;
         }}
         QLabel[role="code"], QLabel[role="codeBlock"] {{
             color: {t.text};
             background-color: {t.surface_alt};
             border: 1px solid {t.border};
-            border-radius: 7px;
-            padding: 7px;
-            font-family: {monospace_font};
-            font-size: 11px;
+            border-radius: 8px;
+            padding: 8px;
+            font-family: {monospace};
+            font-size: 11.5px;
         }}
         QLabel[role="callout"] {{
             color: {t.text_muted};
             background-color: {info_soft};
-            border: 1px solid rgba(56, 189, 248, 0.30);
-            border-radius: 8px;
-            padding: 9px;
-            font-size: 11px;
+            border: 1px solid rgba(43, 108, 176, 0.28);
+            border-radius: 6px;
+            padding: 10px;
+            font-size: 11.5px;
         }}
         QLabel[role="emptyState"] {{
             color: {t.text_muted};
             background-color: {t.surface_alt};
             border: 1px solid {t.border};
-            border-radius: 8px;
-            padding: 12px;
-            font-size: 11px;
+            border-radius: 6px;
+            padding: 14px;
+            font-size: 12px;
         }}
         QLabel[role="badge"], QLabel[role="statusBadge"] {{
-            border-radius: 9px;
-            padding: 3px 8px;
-            font-size: 11px;
+            border-radius: 6px;
+            padding: 3px 9px;
+            font-size: 10.5px;
             font-weight: 650;
+            letter-spacing: 0.2px;
         }}
         QLabel[role="badge"][status="success"],
         QLabel[role="statusBadge"][status="success"] {{
             color: {t.success};
             background-color: {success_soft};
-            border: 1px solid rgba(34, 197, 94, 0.35);
+            border: 1px solid rgba(31, 138, 76, 0.32);
         }}
         QLabel[role="badge"][status="warning"],
         QLabel[role="statusBadge"][status="warning"] {{
             color: {t.warning};
             background-color: {warning_soft};
-            border: 1px solid rgba(245, 158, 11, 0.35);
+            border: 1px solid rgba(183, 121, 31, 0.34);
         }}
         QLabel[role="badge"][status="danger"],
         QLabel[role="badge"][status="critical"],
@@ -476,13 +552,13 @@ class ThemeManager(QObject):
         QLabel[role="statusBadge"][status="critical"] {{
             color: {t.danger};
             background-color: {danger_soft};
-            border: 1px solid rgba(239, 68, 68, 0.36);
+            border: 1px solid rgba(197, 48, 48, 0.34);
         }}
         QLabel[role="badge"][status="info"],
         QLabel[role="statusBadge"][status="info"] {{
             color: {t.info};
             background-color: {info_soft};
-            border: 1px solid rgba(56, 189, 248, 0.32);
+            border: 1px solid rgba(43, 108, 176, 0.30);
         }}
         QLabel[role="badge"][status="neutral"],
         QLabel[role="statusBadge"][status="neutral"] {{
@@ -495,33 +571,34 @@ class ThemeManager(QObject):
         QLabel[status="danger"], QLabel[status="critical"] {{ color: {t.danger}; }}
         QLabel[status="info"] {{ color: {t.info}; }}
         QPushButton {{
-            min-height: 32px;
+            min-height: 34px;
             border-radius: 8px;
-            padding: 0 13px;
-            font-size: 12px;
-            font-weight: 620;
+            padding: 0 14px;
+            font-size: 12.5px;
+            font-weight: 600;
             outline: none;
         }}
         QPushButton[role="primary"] {{
             color: white;
-            background-color: {accent};
-            border: 1px solid {accent};
+            background-color: {primary_fill};
+            border: 1px solid {primary_fill};
         }}
         QPushButton[role="primary"]:hover {{
-            background-color: {accent_hover};
-            border-color: {accent_hover};
+            background-color: {primary_hover};
+            border-color: {accent};
         }}
         QPushButton[role="primary"]:pressed {{
-            background-color: {accent_pressed};
+            background-color: {primary_pressed};
         }}
         QPushButton[role="secondary"] {{
             color: {t.text};
-            background-color: {t.surface_alt};
+            background-color: {t.surface};
             border: 1px solid {t.border_strong};
         }}
         QPushButton[role="secondary"]:hover {{
             border-color: {accent};
             background-color: {accent_soft_rgba};
+            color: {t.text};
         }}
         QPushButton[role="ghost"] {{
             color: {t.text_muted};
@@ -534,24 +611,23 @@ class ThemeManager(QObject):
             border-color: {t.border};
         }}
         QPushButton[role="headerAction"] {{
-            color: {t.text_muted};
-            background-color: {t.surface_alt};
-            border: 1px solid {t.border};
-            min-height: 30px;
-            padding: 0 11px;
+            color: {t.text};
+            background-color: {t.surface};
+            border: 1px solid {t.border_strong};
+            min-height: 32px;
+            padding: 0 12px;
         }}
         QPushButton[role="headerAction"]:hover {{
-            color: {t.text};
             border-color: {accent};
             background-color: {accent_soft_rgba};
         }}
         QPushButton[role="demoLink"] {{
             color: {t.warning};
             background: transparent;
-            border: 1px solid rgba(245, 158, 11, 0.26);
-            min-height: 27px;
+            border: 1px solid rgba(183, 121, 31, 0.28);
+            min-height: 28px;
             padding: 0 10px;
-            font-size: 10px;
+            font-size: 10.5px;
         }}
         QPushButton[role="demoLink"]:hover {{
             color: {t.text};
@@ -561,23 +637,24 @@ class ThemeManager(QObject):
         QPushButton[role="danger"] {{
             color: {t.danger};
             background-color: {danger_soft};
-            border: 1px solid rgba(239, 68, 68, 0.42);
+            border: 1px solid rgba(197, 48, 48, 0.40);
         }}
         QPushButton[role="compact"] {{
-            min-height: 27px;
-            padding: 0 9px;
-            font-size: 11px;
+            min-height: 28px;
+            padding: 0 10px;
+            font-size: 11.5px;
         }}
         QPushButton[role="nav"] {{
-            color: #AAB8C8;
+            color: #9AADC2;
             text-align: left;
             background: transparent;
             border: none;
-            border-radius: 9px;
-            min-height: 38px;
-            padding-left: 13px;
-            font-size: 12px;
-            font-weight: 550;
+            border-radius: 8px;
+            min-height: 36px;
+            padding-left: 12px;
+            font-size: 12.5px;
+            font-weight: 500;
+            letter-spacing: 0.01px;
         }}
         QPushButton[role="nav"]:hover {{
             color: #FFFFFF;
@@ -587,18 +664,20 @@ class ThemeManager(QObject):
             color: #FFFFFF;
             background-color: {t.sidebar_active};
             border-left: 3px solid {accent};
-            padding-left: 10px;
-            font-weight: 680;
+            border-top-left-radius: 8px;
+            border-bottom-left-radius: 8px;
+            padding-left: 9px;
+            font-weight: 600;
         }}
         QPushButton[role="nav"][collapsed="true"] {{
             text-align: center;
             padding: 0;
         }}
         QPushButton[role="sidebarControl"] {{
-            color: #AAB8C8;
+            color: #9AADC2;
             background: transparent;
             border: 1px solid transparent;
-            border-radius: 7px;
+            border-radius: 8px;
             padding: 0;
         }}
         QPushButton[role="sidebarControl"]:hover {{
@@ -610,13 +689,13 @@ class ThemeManager(QObject):
             color: {t.text_muted};
             background-color: {t.surface_alt};
             border: 1px solid {t.border};
-            border-radius: 9px;
-            min-height: 36px;
-            max-height: 36px;
-            padding: 0 10px;
+            border-radius: 8px;
+            min-height: 38px;
+            max-height: 38px;
+            padding: 0 12px;
             text-align: left;
-            font-size: 10px;
-            font-weight: 620;
+            font-size: 11px;
+            font-weight: 600;
         }}
         QPushButton[role="workflowStep"]:hover {{
             color: {t.text};
@@ -626,18 +705,18 @@ class ThemeManager(QObject):
         QPushButton[role="workflowStep"][state="complete"] {{
             color: {t.success};
             background-color: {success_soft};
-            border-color: rgba(34, 197, 94, 0.27);
+            border-color: rgba(31, 138, 76, 0.28);
         }}
         QPushButton[role="workflowStep"][state="current"],
         QPushButton[role="workflowStep"][state="ready"] {{
             color: {accent};
             background-color: {accent_soft_rgba};
-            border-color: rgba({accent_soft.red()}, {accent_soft.green()}, {accent_soft.blue()}, 0.30);
+            border-color: rgba({accent_soft.red()}, {accent_soft.green()}, {accent_soft.blue()}, 0.40);
         }}
         QPushButton[role="workflowStep"][state="attention"] {{
             color: {t.warning};
             background-color: {warning_soft};
-            border-color: rgba(245, 158, 11, 0.32);
+            border-color: rgba(183, 121, 31, 0.34);
         }}
         QPushButton[role="workflowStep"][state="locked"] {{
             color: {t.text_faint};
@@ -647,18 +726,18 @@ class ThemeManager(QObject):
         QPushButton[role="workflowStep"]:checked {{
             color: {t.text};
             background-color: {accent_soft_rgba};
-            border: 2px solid {accent};
-            font-weight: 720;
+            border: 1px solid {accent};
+            font-weight: 700;
         }}
         QPushButton[role="workflowStep"][compact="true"] {{
             padding: 0 8px;
-            font-size: 10px;
+            font-size: 10.5px;
         }}
         QPushButton[role="guideRoute"] {{
             color: {t.text};
             background-color: {t.surface};
             border: 1px solid {t.border};
-            border-radius: 10px;
+            border-radius: 8px;
             min-height: 54px;
             padding: 0;
             text-align: left;
@@ -668,14 +747,14 @@ class ThemeManager(QObject):
             border-color: {accent};
         }}
         QPushButton[role="actionTile"] {{
-            min-height: 48px;
+            min-height: 50px;
             color: {t.text};
-            background-color: {t.surface_alt};
+            background-color: {t.surface};
             border: 1px solid {t.border};
-            border-radius: 9px;
-            padding: 7px 11px;
+            border-radius: 8px;
+            padding: 8px 12px;
             text-align: left;
-            font-size: 11px;
+            font-size: 12px;
             font-weight: 600;
         }}
         QPushButton[role="actionTile"]:hover {{
@@ -699,49 +778,52 @@ class ThemeManager(QObject):
             color: #FFFFFF;
             background-color: {t.sidebar_hover};
             border: 1px solid {accent};
-            padding-left: 12px;
+            padding-left: 11px;
         }}
         QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTextEdit {{
-            background-color: {t.surface_alt};
+            background-color: {t.surface};
             color: {t.text};
             border: 1px solid {t.border_strong};
-            border-radius: 7px;
-            min-height: 32px;
-            padding: 0 9px;
+            border-radius: 8px;
+            min-height: 34px;
+            padding: 0 10px;
             selection-background-color: {accent};
         }}
         QLineEdit[role="search"] {{
             padding-left: 12px;
+            background-color: {t.surface_alt};
         }}
         QTextEdit {{
-            padding: 8px;
+            padding: 9px;
         }}
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus,
         QDoubleSpinBox:focus, QTextEdit:focus {{
-            border: 2px solid {accent};
+            border: 1px solid {accent};
+            background-color: {t.surface};
         }}
         QCheckBox, QRadioButton {{
             color: {t.text};
-            spacing: 7px;
-            font-size: 12px;
+            spacing: 8px;
+            font-size: 12.5px;
         }}
         QTableView, QTreeView, QListView {{
             background-color: {t.surface};
             alternate-background-color: {t.surface_alt};
             color: {t.text};
             border: 1px solid {t.border};
-            border-radius: 9px;
+            border-radius: 8px;
             gridline-color: {t.border};
             selection-background-color: {accent_soft_rgba};
             selection-color: {t.text};
             outline: 0;
+            font-size: 12.5px;
         }}
         QTableView:focus, QTreeView:focus, QListView:focus {{
-            border: 2px solid {accent};
+            border: 1px solid {accent};
         }}
         QTableView::item, QTreeView::item, QListView::item {{
-            min-height: 29px;
-            padding: 3px 7px;
+            min-height: 32px;
+            padding: 4px 8px;
             border: none;
         }}
         QTableView::item:selected, QTreeView::item:selected, QListView::item:selected {{
@@ -752,13 +834,14 @@ class ThemeManager(QObject):
         }}
         QHeaderView::section {{
             background-color: {t.surface_alt};
-            color: {t.text};
+            color: {t.text_muted};
             border: none;
             border-right: 1px solid {t.border};
             border-bottom: 1px solid {t.border};
-            padding: 8px;
-            font-size: 11px;
-            font-weight: 650;
+            padding: 9px 10px;
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
         }}
         QHeaderView::section:checked,
         QHeaderView::section:hover,
@@ -767,7 +850,7 @@ class ThemeManager(QObject):
         }}
         QTabWidget::pane {{
             border: 1px solid {t.border};
-            border-radius: 10px;
+            border-radius: 8px;
             background-color: {t.surface};
             top: -1px;
         }}
@@ -775,8 +858,9 @@ class ThemeManager(QObject):
             color: {t.text_muted};
             background: transparent;
             border: none;
-            padding: 8px 12px;
+            padding: 9px 14px;
             font-weight: 600;
+            font-size: 12px;
         }}
         QTabBar::tab:selected {{
             color: {accent};
@@ -794,22 +878,22 @@ class ThemeManager(QObject):
             background-color: {t.surface_alt};
             color: {t.text};
             border: 1px solid {t.border};
-            border-radius: 6px;
-            min-height: 11px;
-            max-height: 11px;
+            border-radius: 4px;
+            min-height: 8px;
+            max-height: 8px;
             text-align: center;
         }}
         QProgressBar::chunk {{
             background-color: {accent};
-            border-radius: 5px;
+            border-radius: 3px;
         }}
         QSplitter::handle {{
             background-color: {t.border};
-            width: 7px;
+            width: 6px;
         }}
         QScrollBar:vertical {{
             background: transparent;
-            width: 10px;
+            width: 9px;
             margin: 2px;
         }}
         QScrollBar::handle:vertical {{
@@ -828,7 +912,7 @@ class ThemeManager(QObject):
         }}
         QScrollBar:horizontal {{
             background: transparent;
-            height: 10px;
+            height: 9px;
             margin: 2px;
         }}
         QScrollBar::handle:horizontal {{
@@ -847,7 +931,7 @@ class ThemeManager(QObject):
             background-color: {t.surface_raised};
             border: 1px solid {t.border_strong};
             border-radius: 8px;
-            padding: 5px;
+            padding: 6px;
         }}
         QMenu::item {{
             border-radius: 5px;
@@ -862,7 +946,8 @@ class ThemeManager(QObject):
             color: {t.text};
             border: 1px solid {t.border_strong};
             border-radius: 5px;
-            padding: 6px;
+            padding: 7px;
+            font-size: 11.5px;
         }}
         QFrame[role="separator"] {{
             background-color: {t.border};
@@ -876,7 +961,7 @@ class ThemeManager(QObject):
         QFrame[role="toast"] {{
             background-color: {t.surface_raised};
             border: 1px solid {t.border_strong};
-            border-left: 4px solid {accent};
-            border-radius: 10px;
+            border-left: 3px solid {accent};
+            border-radius: 8px;
         }}
         """

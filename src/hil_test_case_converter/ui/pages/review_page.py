@@ -28,22 +28,11 @@ from ..components import (
     themed_icon,
 )
 from ..table_models import (
-    ComboBoxDelegate,
     ProposedStepTableModel,
     SearchProxyModel,
+    SideBySideDiffTableModel,
     SourceRowTableModel,
 )
-
-FUNCTIONS = [
-    "xILInit",
-    "xILRevertAll",
-    "xILRead",
-    "xILReadCompare",
-    "xILWrite",
-    "xILRevert",
-    "wait",
-    "empty",
-]
 
 
 def _read(obj: Any, *names: str, default: Any = "") -> Any:
@@ -78,14 +67,14 @@ class ReviewPage(QWidget):
 
         self.setProperty("role", "page")
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 18, 24, 20)
-        root.setSpacing(12)
+        root.setContentsMargins(28, 22, 28, 22)
+        root.setSpacing(14)
 
         self.header = PageHeader(
-            "Review proposed output",
-            "Compare the source with the proposed TC1 steps and resolve flagged items.",
+            "Review standardized output",
+            "Confirm each converted step uses company TC2 functions and variable names.",
         )
-        self.eligibility_badge = StatusBadge("Export blocked", "danger")
+        self.eligibility_badge = StatusBadge("Export locked", "danger")
         self.header.add_action(self.eligibility_badge)
         root.addWidget(self.header)
 
@@ -97,34 +86,33 @@ class ReviewPage(QWidget):
         )
         self.guidance.layout_.addWidget(
             make_label(
-                "SAMPLE WORKSPACE",
+                "COMPANY STANDARD",
                 "eyebrow",
             )
         )
         self.guidance.layout_.addWidget(
             make_label(
-                "A prepared proposal is already loaded for review. Select a step → read its "
-                "source instruction → inspect the finding → apply or approve the fix.",
+                "Green means the step matches approved TC2 naming. "
+                "Red means a function or signal still needs a fix.",
                 "body",
                 word_wrap=True,
             ),
             1,
         )
-        demo_note = StatusBadge("No measured accuracy", "neutral")
+        demo_note = StatusBadge("Format check", "neutral")
         demo_note.setToolTip(
-            "Percentages are mapping-confidence values from Qwen or the prepared sample, "
-            "not measured conversion accuracy."
+            "TC2.xlsx is the company format example. Review checks approved names — "
+            "it does not claim exact answers for each BMS case."
         )
         self.guidance.layout_.addWidget(demo_note)
         root.addWidget(self.guidance)
-        self.guidance.hide()
 
         toolbar = Card(role="softCard", horizontal=True, margins=(12, 9, 12, 9), spacing=9)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Find a step, function, or variable…")
         self.search.setClearButtonEnabled(True)
         self.search.setMinimumWidth(250)
-        self.search.setAccessibleName("Search proposed TC1 steps")
+        self.search.setAccessibleName("Search standardized TC2 steps")
         toolbar.layout_.addWidget(self.search, 1)
 
         self.status_filter = QComboBox()
@@ -133,9 +121,9 @@ class ReviewPage(QWidget):
         self.status_filter.setAccessibleName("Filter proposed steps by review status")
         toolbar.layout_.addWidget(self.status_filter)
 
-        self.valid_badge = StatusBadge("0 valid", "success")
-        self.warning_badge = StatusBadge("0 warnings", "warning")
-        self.critical_badge = StatusBadge("0 need attention", "danger")
+        self.valid_badge = StatusBadge("0 standard", "success")
+        self.warning_badge = StatusBadge("0 need review", "warning")
+        self.critical_badge = StatusBadge("0 blocking", "danger")
         toolbar.layout_.addWidget(self.critical_badge)
 
         self.approve_button = make_button(
@@ -144,6 +132,7 @@ class ReviewPage(QWidget):
             icon=themed_icon("fa6s.check", "#22C55E"),
             tooltip="Confirm that the selected proposed step is acceptable",
         )
+        self.approve_button.hide()
         toolbar.layout_.addWidget(self.approve_button)
         self.move_up_button = make_button(
             "",
@@ -173,7 +162,7 @@ class ReviewPage(QWidget):
         source_header_layout = QHBoxLayout(source_header)
         source_header_layout.setContentsMargins(15, 13, 15, 11)
         source_header_layout.setSpacing(8)
-        self.source_title = make_label("1  Source context", "sectionTitle")
+        self.source_title = make_label("1  Source case", "sectionTitle")
         source_header_layout.addWidget(self.source_title)
         self.source_location = make_label("BMS Functional · Row 8", "caption")
         self.source_location.hide()
@@ -214,26 +203,40 @@ class ReviewPage(QWidget):
         proposal_header = QWidget()
         proposal_header_layout = QHBoxLayout(proposal_header)
         proposal_header_layout.setContentsMargins(15, 12, 15, 10)
-        proposal_header_layout.addWidget(make_label("2  Proposed TC1 steps", "sectionTitle"))
+        proposal_header_layout.addWidget(
+            make_label("2  Standardized TC2 steps", "sectionTitle")
+        )
         proposal_header_layout.addStretch()
-        qextra = StatusBadge("Editable", "info")
-        qextra.setToolTip("Function and parameter cells can be edited in this sample workspace.")
-        proposal_header_layout.addWidget(qextra)
+        self.diff_legend = StatusBadge("Green = standard · Red = needs review", "info")
+        self.diff_legend.setToolTip(
+            "Status is based on approved TC2 functions and company variable names."
+        )
+        proposal_header_layout.addWidget(self.diff_legend)
         proposal_card.layout_.addWidget(proposal_header)
 
+        self.diff_model = SideBySideDiffTableModel(
+            getattr(self.state, "proposed_steps", []),
+            getattr(self.state, "gold_steps", []),
+        )
+        self.diff_table = ExcelTableView()
+        self.diff_table.set_model(self.diff_model)
+        self.diff_table.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.diff_table.view.setSortingEnabled(False)
+        self.diff_table.set_column_widths([70, 140, 220, 220, 110])
+        self.diff_table.view.horizontalHeader().setStretchLastSection(True)
+        self.diff_table.view.setAccessibleName(
+            "Company-standard TC2 steps produced by live Qwen conversion"
+        )
+        proposal_card.layout_.addWidget(self.diff_table, 1)
+
+        # Keep the editable model for approve/move actions, but hide the old editor table.
         self.step_model = ProposedStepTableModel(getattr(self.state, "proposed_steps", []))
         self.proxy = SearchProxyModel(self)
         self.proxy.setSourceModel(self.step_model)
         self.steps_table = ExcelTableView(editable=True)
         self.steps_table.set_model(self.proxy)
-        self.steps_table.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
-        self.steps_table.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.steps_table.view.setItemDelegateForColumn(1, ComboBoxDelegate(FUNCTIONS, self))
-        self.steps_table.view.horizontalHeader().setMinimumSectionSize(40)
-        self.steps_table.set_column_widths([50, 135, 72, 48, 42, 42, 42, 78, 94])
-        self.steps_table.view.horizontalHeader().setStretchLastSection(False)
-        self.steps_table.view.setAccessibleName("Editable proposed TC1 output steps")
-        proposal_card.layout_.addWidget(self.steps_table, 1)
+        self.steps_table.hide()
+        proposal_card.layout_.addWidget(self.steps_table)
         splitter.addWidget(proposal_card)
 
         inspector = Card(margins=(0, 0, 0, 0), spacing=0)
@@ -281,6 +284,21 @@ class ReviewPage(QWidget):
         candidates_layout.addWidget(self.candidates_list, 1)
         self.inspector_tabs.addTab(candidates_widget, "Candidates")
 
+        gold_widget = QWidget()
+        gold_layout = QVBoxLayout(gold_widget)
+        gold_layout.setContentsMargins(12, 12, 12, 12)
+        gold_layout.setSpacing(8)
+        self.gold_summary = make_label(
+            "TC2.xlsx format example only — not expected answers for this case",
+            "sectionTitle",
+        )
+        self.gold_diff_list = QListWidget()
+        self.gold_diff_list.setWordWrap(True)
+        self.gold_diff_list.setAccessibleName("Company TC2 format example")
+        gold_layout.addWidget(self.gold_summary)
+        gold_layout.addWidget(self.gold_diff_list, 1)
+        self.inspector_tabs.addTab(gold_widget, "Format example")
+
         inspector.layout_.addWidget(self.inspector_tabs, 1)
 
         issue_actions = QVBoxLayout()
@@ -305,31 +323,30 @@ class ReviewPage(QWidget):
         score_layout.setContentsMargins(15, 10, 15, 14)
         score_layout.setSpacing(6)
         score_top = QHBoxLayout()
-        confidence_label = make_label("Mapping confidence · not accuracy", "muted")
-        confidence_label.setToolTip(
-            "The model's mapping confidence, or a prepared sample value. "
-            "This is not measured accuracy."
+        self.confidence_label = make_label("Company-standard check", "muted")
+        self.confidence_label.setToolTip(
+            "Counts how many converted steps use approved TC2 functions and variable names."
         )
-        score_top.addWidget(confidence_label)
+        score_top.addWidget(self.confidence_label)
         score_top.addStretch()
-        self.score_label = make_label("100%", "body")
+        self.score_label = make_label("—", "body")
         score_top.addWidget(self.score_label)
         score_layout.addLayout(score_top)
         self.score_bar = QProgressBar()
         self.score_bar.setRange(0, 100)
         self.score_bar.setTextVisible(False)
-        self.score_bar.setValue(100)
+        self.score_bar.setValue(0)
         self.score_bar.setToolTip(
-            "Sample confidence for this proposed mapping; not a comparison with a known-correct output."
+            "Share of converted steps that use approved TC2 functions and naming."
         )
         score_layout.addWidget(self.score_bar)
         self.score_breakdown = make_label(
-            "Scripted factors: structure · source trace · function · parameters · values · sequence",
+            "Run Convert to build TC2 steps with live Qwen.",
             "caption",
             word_wrap=True,
         )
         self.score_breakdown.setToolTip(
-            "The SRS proposes weighted validation components. These demo percentages are illustrative only."
+            "Company-standard compliance: approved functions, required parameters, and signal names."
         )
         score_layout.addWidget(self.score_breakdown)
         inspector.layout_.addWidget(score_panel)
@@ -339,7 +356,7 @@ class ReviewPage(QWidget):
         splitter.setStretchFactor(1, 1)
         splitter.setStretchFactor(2, 0)
 
-        self.search.textChanged.connect(self.proxy.set_search_text)
+        self.search.textChanged.connect(self._filter_diff)
         self.status_filter.currentTextChanged.connect(self._status_changed)
         self.step_model.step_edited.connect(self._queue_edit)
         self.approve_button.clicked.connect(self._approve_selected)
@@ -365,19 +382,51 @@ class ReviewPage(QWidget):
         compact_height = (self.height() if height is None else height) < 570
         self.guidance.hide()
         self.source_detail.setMinimumHeight(48 if compact_height else 64)
-        self.score_breakdown.hide()
+        # Show compliance breakdown for BMS and demo review workspaces.
+        mode = getattr(self.state, "workspace_mode", "")
+        if mode in {"bms", "demo", "gold"}:
+            self.score_breakdown.show()
+        else:
+            self.score_breakdown.hide()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         self._update_responsive_state(event.size().height())
         super().resizeEvent(event)
 
     def _connect_selection(self) -> None:
-        selection = self.steps_table.view.selectionModel()
+        selection = self.diff_table.view.selectionModel()
         if selection is not None:
-            selection.currentRowChanged.connect(self._selection_changed)
+            selection.currentRowChanged.connect(self._diff_selection_changed)
+
+    def _diff_selection_changed(self, current: QModelIndex, _previous: QModelIndex) -> None:
+        row = current.row() if current.isValid() else -1
+        if row < 0:
+            return
+        self._selected_step_row = row
+        self._update_inspector(row)
+        self._select_corresponding_source(row)
+
+    def _filter_diff(self, text: str) -> None:
+        needle = text.strip().casefold()
+        view = self.diff_table.view
+        for row in range(self.diff_model.rowCount()):
+            row_data = self.diff_model.row_at(row) or {}
+            blob = " ".join(
+                str(row_data.get(key, ""))
+                for key in ("label", "expected", "generated", "matched")
+            ).casefold()
+            hide = bool(needle) and needle not in blob
+            status = self.status_filter.currentText()
+            if not hide and not status.startswith("All"):
+                matched = bool(row_data.get("matched"))
+                if status == "Valid" and not matched:
+                    hide = True
+                elif status in {"Warning", "Review required", "Critical"} and matched:
+                    hide = True
+            view.setRowHidden(row, hide)
 
     def _connect_state(self) -> None:
-        for name in ("steps_changed", "issues_changed"):
+        for name in ("steps_changed", "issues_changed", "accuracy_changed"):
             signal = getattr(self.state, name, None)
             if signal is not None:
                 signal.connect(self.refresh)
@@ -398,8 +447,8 @@ class ReviewPage(QWidget):
         self.status_filter.setCurrentIndex(0)
         self.refresh()
 
-    def _status_changed(self, text: str) -> None:
-        self.proxy.set_status_filter("all" if text.startswith("All") else text)
+    def _status_changed(self, _text: str) -> None:
+        self._filter_diff(self.search.text())
 
     def _queue_edit(self, row: int, field: str, value: Any) -> None:
         self._pending_edit = (row, field, value)
@@ -515,8 +564,10 @@ class ReviewPage(QWidget):
         return current.row()
 
     def _current_source_row(self) -> int:
-        indexes = self.steps_table.view.selectionModel().selectedRows()
-        return self._map_to_base_row(indexes[0]) if indexes else self._selected_step_row
+        index = self.diff_table.view.currentIndex()
+        if index.isValid():
+            return index.row()
+        return self._selected_step_row
 
     def _select_corresponding_source(self, step_row: int) -> None:
         step = self.step_model.step_at(step_row)
@@ -568,65 +619,39 @@ class ReviewPage(QWidget):
                 "test_case",
                 default="Sample test case",
             )
-            expected = _read(
-                source,
-                "expected",
-                "expected_result",
-                default="",
-            )
-            precondition = _read(source, "precondition", default="")
             self.source_location.setText(
                 f"{sheet} · Row {row_number} · {test_case_id}"
             )
             self.source_title.setToolTip(self.source_location.text())
             self.source_title.setAccessibleDescription(self.source_location.text())
+            objective = " ".join(str(instruction or "").split())
+            if len(objective) > 160:
+                objective = objective[:159].rstrip() + "…"
             self.source_detail.setText(
-                "Request · "
-                f"{instruction or 'Source instruction context for this step.'}\n"
-                f"Expected · {expected or 'Not specified in the sample'}"
+                f"{test_case_id}\n{objective or 'No short objective available.'}"
             )
             self.source_detail.setToolTip(
-                f"Workbook: {getattr(self.state, 'workbook_name', 'Demo workbook')}\n"
-                f"Worksheet: {sheet}\n"
-                f"Excel row: {row_number}\n"
-                f"Test case: {test_case_id}\n"
-                f"Precondition: {precondition or 'None stated'}\n"
-                f"Instruction: {instruction or 'Not stated'}\n"
-                f"Expected result: {expected or 'Not stated'}"
+                f"{test_case_id}\n"
+                f"Sheet: {sheet} · Excel row {row_number}\n\n"
+                f"Full procedure:\n{instruction or 'Not stated'}"
             )
 
     def _update_inspector(self, row: int) -> None:
+        diff_row = self.diff_model.row_at(row) if hasattr(self, "diff_model") else None
         step = self.step_model.step_at(row)
+        if step is None and diff_row is not None:
+            step = diff_row.get("generated_step")
         if step is None:
             return
-        status = _enum_text(_read(step, "status", "severity", default="Valid"))
-        status_key = (
-            "danger"
-            if "critical" in status.lower()
-            else "warning"
-            if "warning" in status.lower() or "review" in status.lower()
-            else "success"
+        matched = True if diff_row is None else bool(diff_row.get("matched"))
+        self.selected_status.set_status(
+            "success" if matched else "danger",
+            "Standard" if matched else "Needs review",
         )
-        self.selected_status.set_status(status_key, status)
-        score = _read(step, "validation_score", "score", "confidence", default=100)
-        try:
-            score_number = float(score)
-            if 0 <= score_number <= 1:
-                score_number *= 100
-            score_value = int(round(score_number))
-        except (TypeError, ValueError):
-            score_value = 0
-        self.score_label.setText(f"{score_value}%")
-        self.score_bar.setValue(score_value)
+        self._update_accuracy_panel(step)
 
         self.issues_list.clear()
         issues = self._issues_for_step(step, row)
-        if not issues:
-            item = QListWidgetItem(
-                "✓ Ready\nThis step has no unresolved findings in the demo rule set."
-            )
-            item.setForeground(QColor("#22C55E"))
-            self.issues_list.addItem(item)
         for issue in issues:
             severity = _enum_text(_read(issue, "severity", default="Warning"))
             message = str(_read(issue, "message", "description", default=issue))
@@ -649,49 +674,43 @@ class ReviewPage(QWidget):
                 str(_read(issue, "issue_id", default="")),
             )
             self.issues_list.addItem(item)
+        if self.issues_list.count() == 0:
+            item = QListWidgetItem("✓ Standard\nThis step uses approved TC2 naming.")
+            item.setForeground(QColor("#22C55E"))
+            self.issues_list.addItem(item)
 
-        evidence = self._evidence_for_step(step, row)
-        if evidence:
-            first = evidence[0]
-            self.evidence_title.setText(
-                str(_read(first, "title", "document_name", default="Retrieved evidence"))
-            )
-            self.evidence_text.setText(
-                str(_read(first, "snippet", "text", "content", "excerpt", default=""))
-            )
-            source = _read(first, "source", "source_reference", default="BMS knowledge collection")
-            score_text = _read(first, "score", "relevance", "relevance_score", default="")
-            try:
-                relevance = float(score_text)
-                score_text = f"{relevance * 100:.0f}%" if relevance <= 1 else f"{relevance:.0f}%"
-            except (TypeError, ValueError):
-                pass
-            self.evidence_source.setText(
-                f"{source}" + (f" · Relevance {score_text}" if score_text != "" else "")
-            )
+        self.evidence_title.setText("Company function")
+        if diff_row is not None:
+            params = f"{diff_row.get('function', '')}({diff_row.get('params', '')})"
         else:
-            self.evidence_title.setText("Sample reference explanation")
-            self.evidence_text.setText(
-                "A production version would show the exact approved rule or document passage "
-                "used for this mapping. No documents are searched in this prototype."
-            )
-            self.evidence_source.setText("Demo Mode · no knowledge search performed")
+            params = f"{step.function}({step.p1},{step.p2})"
+        self.evidence_text.setText(params)
+        self.evidence_source.setText("Live Qwen output · company TC2 format")
 
         self.candidates_list.clear()
-        candidates = _read(step, "candidates", "alternatives", default=[])
-        if not candidates:
-            function_name = str(_read(step, "function", "function_name", default="xILRead"))
-            candidates = [
-                f"{function_name} · proposed demo choice",
-                "xILReadCompare · sample alternative",
-                "Leave unresolved · safest fallback",
-            ]
-        for candidate in candidates:
-            self.candidates_list.addItem(str(candidate))
+        if diff_row is not None:
+            self.candidates_list.addItem(f"Status · {diff_row.get('status', '')}")
+            self.candidates_list.addItem(f"Cue · {diff_row.get('cue', '')}")
+        else:
+            candidates = _read(step, "candidates", "alternatives", default=[])
+            if not candidates:
+                function_name = str(
+                    _read(step, "function", "function_name", default="xILRead")
+                )
+                candidates = [
+                    f"{function_name} · proposed choice",
+                    "xILReadCompare · sample alternative",
+                ]
+            for candidate in candidates:
+                self.candidates_list.addItem(str(candidate))
+        selected_issue_row = 0
+        for index in range(self.issues_list.count()):
+            if self.issues_list.item(index).data(Qt.ItemDataRole.UserRole):
+                selected_issue_row = index
+                break
         if self.issues_list.count():
-            self.issues_list.setCurrentRow(0)
+            self.issues_list.setCurrentRow(selected_issue_row)
         self._update_issue_actions()
-
     def _issues_for_step(self, step: Any, row: int) -> list[Any]:
         step_number = _read(step, "step_number", "number", default=row + 1)
         found = []
@@ -714,53 +733,128 @@ class ReviewPage(QWidget):
         return evidence or list(embedded or [])
 
     def _update_counts(self) -> None:
-        steps = getattr(self.state, "proposed_steps", [])
-        valid = 0
-        for step in steps:
-            status = _enum_text(_read(step, "status", "severity", default="")).lower()
-            if any(word in status for word in ("valid", "approved", "corrected")):
-                valid += 1
-        warning = int(
-            getattr(
-                self.state,
-                "warning_issue_count",
-                sum(
-                    1
-                    for issue in getattr(self.state, "issues", [])
-                    if "warning" in _enum_text(_read(issue, "severity", default="")).lower()
-                ),
-            )
+        diff_rows = self.diff_model.rowCount() if hasattr(self, "diff_model") else 0
+        matched = 0
+        if hasattr(self, "diff_model"):
+            for row in range(diff_rows):
+                data = self.diff_model.row_at(row) or {}
+                if data.get("matched"):
+                    matched += 1
+        mismatched = max(0, diff_rows - matched)
+        self.valid_badge.setText(f"{matched} standard")
+        self.warning_badge.setText(
+            f"{mismatched} need review" if mismatched != 1 else "1 needs review"
         )
+        self.warning_badge.set_status("danger" if mismatched else "success")
         critical = int(getattr(self.state, "critical_issue_count", 0))
-        self.valid_badge.setText(f"{valid} ready")
-        self.warning_badge.setText(f"{warning} warning{'s' if warning != 1 else ''}")
         review = int(getattr(self.state, "review_issue_count", 0))
         setup_blockers = len(
             tuple(getattr(self.state, "export_configuration_blockers", ()))
         )
         blockers = critical + review + setup_blockers
-        self.critical_badge.setText(
-            f"{blockers} blocking"
-            + (f" · {setup_blockers} setup" if setup_blockers else "")
-        )
+        self.critical_badge.setText(f"{blockers} blocking" if blockers else "0 blocking")
         self.critical_badge.set_status("danger" if blockers else "success")
         eligible = bool(getattr(self.state, "export_eligible", False))
-        self.eligibility_badge.set_status(
-            "success" if eligible else "danger",
-            "Demo export ready" if eligible else "Demo export blocked",
-        )
+        completed = bool(getattr(self.state, "conversion_completed", True))
+        summary = getattr(self.state, "compliance_summary", {}) or {}
+        if not completed and getattr(self.state, "workspace_mode", "") == "bms":
+            self.eligibility_badge.set_status("danger", "Run Convert first")
+        elif eligible:
+            cases = int(summary.get("case_count") or 0)
+            issues = int(summary.get("issue_count") or 0)
+            self.eligibility_badge.set_status(
+                "success",
+                f"Ready · {cases} cases · {issues} issues" if cases else "Export ready",
+            )
+        else:
+            self.eligibility_badge.set_status("danger", "Fix naming issues")
 
     def refresh(self) -> None:
         self.source_model.set_rows(getattr(self.state, "source_rows", []))
-        self.step_model.set_steps(getattr(self.state, "proposed_steps", []))
+        generated = getattr(self.state, "proposed_steps", [])
+        gold = getattr(self.state, "gold_steps", [])
+        self.step_model.set_steps(generated)
+        if hasattr(self, "diff_model"):
+            self.diff_model.set_steps(generated, gold)
         self._connect_selection()
         self._update_counts()
-        if self.step_model.rowCount() > 0:
-            row = min(self._selected_step_row, self.step_model.rowCount() - 1)
+        self._refresh_gold_diff()
+        self._update_accuracy_panel()
+        self._filter_diff(self.search.text())
+        if self.diff_model.rowCount() > 0:
+            row = min(self._selected_step_row, self.diff_model.rowCount() - 1)
+            self.diff_table.view.selectRow(row)
             self._update_inspector(row)
             self._select_corresponding_source(row)
         self.move_up_button.setEnabled(self._selected_step_row > 0)
-        self.move_down_button.setEnabled(self._selected_step_row < self.step_model.rowCount() - 1)
+        self.move_down_button.setEnabled(
+            self._selected_step_row < max(0, self.diff_model.rowCount() - 1)
+        )
+
+    def _update_accuracy_panel(self, step: Any | None = None) -> None:
+        if hasattr(self, "confidence_label"):
+            self.confidence_label.setText("Company-standard check")
+        summary = getattr(self.state, "compliance_summary", {}) or {}
+        cases = int(summary.get("case_count") or 0)
+        steps = int(summary.get("step_count") or 0)
+        issues = int(summary.get("issue_count") or 0)
+        compliant = int(summary.get("compliant_steps") or 0)
+        if steps <= 0:
+            self.score_label.setText("—")
+            self.score_bar.setValue(0)
+            self.score_breakdown.setText(
+                "Run Convert to build TC2 steps with live Qwen."
+            )
+            return
+        ratio = int(round(100 * compliant / max(1, steps)))
+        self.score_label.setText(f"{ratio}%")
+        self.score_bar.setValue(max(0, min(100, ratio)))
+        self.score_breakdown.setText(
+            f"{cases} cases · {steps} steps · {issues} naming/format issue(s)"
+        )
+        if step is not None:
+            self.score_breakdown.setText(
+                self.score_breakdown.text()
+                + f"\nSelected · {step.function}({step.p1},{step.p2})"
+            )
+
+    def _gold_step_for(self, step: Any) -> Any | None:
+        description = str(_read(step, "description", default=""))
+        for gold in getattr(self.state, "gold_steps", []):
+            if str(_read(gold, "description", default="")) == description:
+                return gold
+        step_number = int(_read(step, "step_number", "number", default=0) or 0)
+        gold_steps = getattr(self.state, "gold_steps", [])
+        if 1 <= step_number <= len(gold_steps):
+            return gold_steps[step_number - 1]
+        return None
+
+    def _refresh_gold_diff(self) -> None:
+        self.gold_diff_list.clear()
+        refs = list(
+            getattr(self.state, "format_reference_steps", None)
+            or getattr(self.state, "gold_steps", [])
+            or []
+        )
+        if not refs:
+            self.gold_diff_list.addItem(
+                "TC2.xlsx format example is unavailable in this workspace."
+            )
+            return
+        self.gold_diff_list.addItem(
+            "Format example from TC2.xlsx (not expected answers for your cases):"
+        )
+        for step in refs[:12]:
+            params = ", ".join(
+                p for p in [step.p1, step.p2, step.p3, step.p4, step.p5] if p
+            )
+            self.gold_diff_list.addItem(
+                f"{step.function}({params})" if params else step.function
+            )
+        self.gold_diff_list.addItem(
+            "Layout: Function + P1–P5 as rows · steps as columns · empty padding to 50."
+        )
+
 
     def _emit_toast(self, message: str, level: str) -> None:
         signal = getattr(self.state, "toast_requested", None)

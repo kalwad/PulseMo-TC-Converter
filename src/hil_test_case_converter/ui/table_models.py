@@ -439,3 +439,144 @@ class ComboBoxDelegate(QStyledItemDelegate):
     def setModelData(self, editor: QWidget, model: Any, index: QModelIndex) -> None:
         if isinstance(editor, QComboBox):
             model.setData(index, editor.currentText(), Qt.ItemDataRole.EditRole)
+
+
+class StandardizationTableModel(QAbstractTableModel):
+    """Company-standard proof: function, params, source cue, Standard/Needs review."""
+
+    HEADERS = ["Step", "Company function", "Standardized params", "Source cue", "Status"]
+    OK_BG = QColor("#14532D")
+    OK_FG = QColor("#86EFAC")
+    BAD_BG = QColor("#7F1D1D")
+    BAD_FG = QColor("#FECACA")
+
+    def __init__(
+        self,
+        generated: Sequence[Any] | None = None,
+        gold: Sequence[Any] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._rows: list[dict[str, Any]] = []
+        # ``gold`` kept for call-site compatibility; unused (format example is separate).
+        del gold
+        self.set_steps(generated or [])
+
+    @staticmethod
+    def _params(step: Any | None) -> str:
+        if step is None:
+            return "—"
+        params = [
+            str(_read(step, "p1", default="")).strip(),
+            str(_read(step, "p2", default="")).strip(),
+            str(_read(step, "p3", default="")).strip(),
+            str(_read(step, "p4", default="")).strip(),
+            str(_read(step, "p5", default="")).strip(),
+        ]
+        while params and not params[-1]:
+            params.pop()
+        return ", ".join(params) if params else "—"
+
+    def set_steps(
+        self,
+        generated: Sequence[Any],
+        gold: Sequence[Any] | None = None,
+    ) -> None:
+        del gold
+        rows: list[dict[str, Any]] = []
+        for index, gen in enumerate(generated):
+            severity = str(
+                getattr(
+                    getattr(gen, "validation_severity", None),
+                    "value",
+                    getattr(gen, "validation_severity", "Valid"),
+                )
+            )
+            matched = severity.lower() in {"valid", "ok", "success"}
+            description = str(_read(gen, "description", default=f"Step {index + 1}"))
+            cue = description
+            if " · " in description:
+                cue = description.split(" · ", 1)[1]
+            rows.append(
+                {
+                    "label": str(_read(gen, "step_number", default=index + 1)),
+                    "function": str(_read(gen, "function", default="—")),
+                    "params": self._params(gen),
+                    "cue": cue,
+                    "matched": matched,
+                    "generated_step": gen,
+                    "status": "Standard" if matched else "Needs review",
+                }
+            )
+        old_count = len(self._rows)
+        if old_count:
+            self.beginRemoveRows(QModelIndex(), 0, old_count - 1)
+            self._rows.clear()
+            self.endRemoveRows()
+        if rows:
+            self.beginInsertRows(QModelIndex(), 0, len(rows) - 1)
+            self._rows = rows
+            self.endInsertRows()
+
+    def row_at(self, row: int) -> dict[str, Any] | None:
+        return self._rows[row] if 0 <= row < len(self._rows) else None
+
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._rows)
+
+    def columnCount(self, parent: QModelIndex = QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self.HEADERS)
+
+    def headerData(
+        self,
+        section: int,
+        orientation: Qt.Orientation,
+        role: int = Qt.ItemDataRole.DisplayRole,
+    ) -> Any:
+        if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
+            return self.HEADERS[section]
+        return None
+
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
+        if not index.isValid():
+            return None
+        row = self._rows[index.row()]
+        matched = bool(row["matched"])
+        if role == Qt.ItemDataRole.DisplayRole:
+            values = (
+                row["label"],
+                row["function"],
+                row["params"],
+                row["cue"],
+                row["status"],
+            )
+            return values[index.column()]
+        if role == Qt.ItemDataRole.BackgroundRole:
+            return QBrush(self.OK_BG if matched else self.BAD_BG)
+        if role == Qt.ItemDataRole.ForegroundRole:
+            return QBrush(self.OK_FG if matched else self.BAD_FG)
+        if role == Qt.ItemDataRole.FontRole:
+            font = QFont()
+            font.setBold(True)
+            if index.column() == 4:
+                font.setPointSize(font.pointSize() + 1)
+            return font
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return (
+                f"Step {row['label']}\n"
+                f"{row['function']}({row['params']})\n"
+                f"{row['cue']}\n"
+                f"{row['status']}"
+            )
+        if role == SortRole:
+            return index.row()
+        return None
+
+    def flags(self, index: QModelIndex) -> Qt.ItemFlag:
+        if not index.isValid():
+            return Qt.ItemFlag.NoItemFlags
+        return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+
+
+# Backward-compatible name used by older Review wiring.
+SideBySideDiffTableModel = StandardizationTableModel

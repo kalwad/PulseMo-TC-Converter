@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import Any, Protocol, runtime_checkable
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
 from .domain import (
     ActivityEvent,
@@ -23,7 +25,7 @@ from .domain import (
     ValidationSeverity,
     WorkflowStage,
 )
-from .fixtures import build_demo_fixture
+from .live_conversion import LiveConversionWorker
 from .ollama_service import OllamaModelService
 from .state import AppState
 
@@ -101,9 +103,9 @@ class DemoWorkflowService(QObject):
     ticked = Signal(int, object)
 
     _STAGE_ACTIONS: tuple[tuple[int, WorkflowStage, str], ...] = (
-        (20, WorkflowStage.EXTRACTING, "Extracting 126 populated source rows"),
+        (20, WorkflowStage.EXTRACTING, "Extracting selected source cases"),
         (40, WorkflowStage.RETRIEVING, "Retrieving function and signal context"),
-        (80, WorkflowStage.CONVERTING, "Generating standardized TC1 steps"),
+        (80, WorkflowStage.CONVERTING, "Generating standardized TC2 steps"),
         (100, WorkflowStage.VALIDATING, "Validating functions and P1–P5 values"),
     )
 
@@ -138,6 +140,11 @@ class DemoWorkflowService(QObject):
         self._conversion_operation_id = ""
         self._used_live_agent = False
         self._agent_fallback_reason = ""
+        self._live_thread: QThread | None = None
+        self._live_worker: LiveConversionWorker | None = None
+        self._live_elapsed_timer = QTimer(self)
+        self._live_elapsed_timer.setInterval(500)
+        self._live_elapsed_timer.timeout.connect(self._tick_live_elapsed)
         if self.model_service is not None:
             self.model_service.operation_succeeded.connect(
                 self._model_operation_succeeded
@@ -149,6 +156,10 @@ class DemoWorkflowService(QObject):
         """Expose the owned timer for Qt tests and diagnostics."""
 
         return self._timer
+
+    @property
+    def is_bms_mode(self) -> bool:
+        return getattr(self.state, "workspace_mode", "") == "bms"
 
     @property
     def allowed_functions(self) -> tuple[str, ...]:
@@ -172,21 +183,29 @@ class DemoWorkflowService(QObject):
         has_selected_rows = self.state.selected_row_count > 0
         has_functions = self.state.function_count > 0
         has_variables = self.state.enabled_variable_count > 0
+        bms_mode = self.is_bms_mode
+        # Live Convert requires a ready local model. Demo timer path is more lenient.
         model_ready = self.state.model_status in {
             ModelStatus.READY,
             ModelStatus.RUNNING,
         }
+        docs_ok = usable_documents > 0 or bms_mode
+        # BMS mode does not require preloaded proposed steps — Convert creates them.
+        has_output_or_ready_to_build = bool(self.state.proposed_steps) or bms_mode
+        ok = bool(
+            self.state.source_rows
+            and has_output_or_ready_to_build
+            and has_selected_rows
+            and has_functions
+            and has_variables
+            and model_ready
+            and docs_ok
+        )
         return {
-            "ok": bool(
-                self.state.source_rows
-                and self.state.proposed_steps
-                and has_selected_rows
-                and has_functions
-                and has_variables
-                and model_ready
-                and usable_documents
-            ),
-            "mode": "Demo Mode",
+            "ok": ok,
+            "mode": "BMS Mode" if bms_mode else "Demo Mode",
+            "bms_mode": bms_mode,
+            "gold_mode": False,
             "workbook": self.state.workbook_name,
             "worksheet": self.state.worksheet_name,
             "selected_rows": self.state.selected_row_count,
@@ -203,6 +222,12 @@ class DemoWorkflowService(QObject):
             "model": self.state.model_name,
             "model_status": self.state.model_status,
             "issues": self.state.unresolved_issue_count,
+            "conversion_completed": bool(
+                getattr(self.state, "conversion_completed", False)
+            ),
+            "compliance_summary": dict(
+                getattr(self.state, "compliance_summary", {}) or {}
+            ),
         }
 
     def start(self) -> bool:
@@ -212,14 +237,14 @@ class DemoWorkflowService(QObject):
         if not preflight["ok"]:
             missing: list[str] = []
             if not preflight["selected_rows"]:
-                missing.append("source rows")
+                missing.append("selected BMS cases")
             if not preflight["functions"]:
                 missing.append("approved actions")
             if not preflight["variables"]:
                 missing.append("signal groups")
             if not preflight["model_ready"]:
-                missing.append("the demo mapping assistant")
-            if not preflight["usable_documents"]:
+                missing.append("local Qwen model (start it on AI & Knowledge)")
+            if not preflight["usable_documents"] and not self.is_bms_mode:
                 missing.append("a usable reference document")
             self.state.toast_requested.emit(
                 "Conversion cannot start",
@@ -227,6 +252,11 @@ class DemoWorkflowService(QObject):
             )
             return False
 
+        if self.is_bms_mode:
+            return self._start_live_bms_conversion()
+        return self._start_demo_timer_conversion()
+
+    def _start_demo_timer_conversion(self) -> bool:
         self._run_started_at = self._clock()
         self._run_sequence += 1
         self._elapsed_ms = 0
@@ -261,11 +291,247 @@ class DemoWorkflowService(QObject):
         self.started.emit()
         return True
 
+    def _start_live_bms_conversion(self) -> bool:
+        selected = [row for row in self.state.source_rows if row.selected]
+        workbook = str(
+            getattr(self.state, "input_workbook_path", "")
+            or ""
+        )
+        if not workbook:
+            from hil_test_case_converter.core.gold_workspace import DEFAULT_INPUT
+
+            workbook = str(DEFAULT_INPUT)
+
+        self._run_started_at = self._clock()
+        self._run_sequence += 1
+        self._elapsed_ms = 0
+        self.state.export_succeeded = False
+        self.state.last_export_path = ""
+        self.state.set_conversion_completed(False)
+        self.state.proposed_steps = []
+        self.state.issues = []
+        self.state.compliance_summary = {
+            "case_count": 0,
+            "step_count": 0,
+            "issue_count": 0,
+            "compliant_steps": 0,
+        }
+        self.state.conversion_case_timings = []
+        self.state.conversion_total_seconds = 0.0
+        self.state.conversion_case_total = len(selected)
+        self.state.conversion_case_index = 0
+        self.state.conversion_current_case = ""
+        self.state.conversion_case_elapsed_seconds = 0.0
+        self.state.steps_changed.emit()
+        self.state.issues_changed.emit()
+        self.state.accuracy_changed.emit()
+
+        self.state.set_workflow(
+            WorkflowStage.CONVERTING,
+            0,
+            f"Starting live Qwen on {len(selected)} selected BMS case(s)…",
+            running=True,
+            elapsed_seconds=0,
+        )
+        self._add_activity(
+            "INFO",
+            f"Live Qwen conversion started · {len(selected)} case(s) · {self.state.model_id}",
+            progress=0,
+            details={
+                "workbook": self.state.workbook_name,
+                "cases": len(selected),
+                "template": "TC2.xlsx",
+                "model": self.state.model_id,
+            },
+        )
+
+        thread = QThread(self)
+        worker = LiveConversionWorker(
+            selected_rows=selected,
+            workbook_path=workbook,
+            model_id=str(getattr(self.state, "model_id", "qwen3:4b")),
+            endpoint=str(
+                getattr(self.state, "model_endpoint", "http://127.0.0.1:11434")
+            ),
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._on_live_progress)
+        worker.finished.connect(self._on_live_finished)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        self._live_thread = thread
+        self._live_worker = worker
+        self._live_case_started_at = time.monotonic()
+        self._live_run_started_at = time.monotonic()
+        self._live_elapsed_timer.start()
+        thread.start()
+        self.started.emit()
+        return True
+
+    def _tick_live_elapsed(self) -> None:
+        if not self.state.is_running or self._live_worker is None:
+            return
+        overall = time.monotonic() - getattr(self, "_live_run_started_at", time.monotonic())
+        case = time.monotonic() - getattr(self, "_live_case_started_at", time.monotonic())
+        self.state.conversion_total_seconds = overall
+        self.state.conversion_case_elapsed_seconds = case
+        self.state.elapsed_seconds = int(overall)
+        # Refresh action text timestamps without changing case progress percent.
+        action = self.state.current_action
+        if " · " in action and "calling live Qwen" in action:
+            base = action.split(" · calling live Qwen")[0]
+            action = f"{base} · calling live Qwen… ({case:.0f}s)"
+            self.state.current_action = action
+        self.state.progress_changed.emit(self.state.progress, self.state.current_action)
+
+    def _on_live_progress(self, percent: int, action: str, details: dict) -> None:
+        self.state.conversion_case_index = int(details.get("case_index") or 0)
+        self.state.conversion_case_total = int(details.get("case_total") or 0)
+        self.state.conversion_current_case = str(details.get("case_id") or "")
+        stage = str(details.get("stage") or "")
+        if stage == "model":
+            self._live_case_started_at = time.monotonic()
+        self.state.conversion_case_elapsed_seconds = float(
+            details.get("case_elapsed") or 0.0
+        )
+        total_elapsed = float(details.get("total_elapsed") or 0.0)
+        self.state.conversion_total_seconds = total_elapsed
+        self.state.set_workflow(
+            WorkflowStage.CONVERTING,
+            percent,
+            action,
+            running=True,
+            elapsed_seconds=int(total_elapsed),
+        )
+        self.ticked.emit(percent, WorkflowStage.CONVERTING)
+
+    def _on_live_finished(self, success: bool, payload: object) -> None:
+        self._live_elapsed_timer.stop()
+        data = payload if isinstance(payload, dict) else {}
+        self._live_worker = None
+        self._live_thread = None
+        total_seconds = float(data.get("total_seconds") or 0.0)
+        self.state.conversion_total_seconds = total_seconds
+        self.state.conversion_case_timings = list(data.get("timings") or [])
+
+        if data.get("cancelled"):
+            # Partial results discarded on cancel for a clean restart.
+            self.state.set_workflow(
+                WorkflowStage.CANCELLED,
+                self.state.progress,
+                "Conversion cancelled · restart when ready",
+                running=False,
+                elapsed_seconds=int(total_seconds),
+            )
+            self._add_activity(
+                "WARNING",
+                f"Live conversion cancelled after {total_seconds:.1f}s",
+                progress=self.state.progress,
+            )
+            self.state.toast_requested.emit(
+                "Conversion cancelled",
+                "Live Qwen run stopped. Select cases and start again when ready.",
+            )
+            self._append_run(WorkflowStage.CANCELLED)
+            self.cancelled.emit()
+            self.finished.emit(False)
+            return
+
+        if not success:
+            error = str(data.get("error") or "Unknown conversion error")
+            self.state.set_workflow(
+                WorkflowStage.FAILED,
+                self.state.progress,
+                f"Conversion failed · {error}",
+                running=False,
+                elapsed_seconds=int(total_seconds),
+            )
+            self._add_activity("ERROR", f"Live conversion failed: {error}", progress=0)
+            self.state.toast_requested.emit("Conversion failed", error)
+            self._append_run(WorkflowStage.FAILED)
+            self.finished.emit(False)
+            return
+
+        proposed = list(data.get("proposed_steps") or [])
+        issues = list(data.get("issues") or [])
+        summary = dict(data.get("summary") or {})
+        failures = list(data.get("failures") or [])
+        self.state.proposed_steps = proposed
+        self.state.issues = issues
+        self.state.compliance_summary = summary
+        self.state.set_conversion_completed(True)
+        self.state.steps_changed.emit()
+        self.state.issues_changed.emit()
+        self.state.accuracy_changed.emit()
+
+        case_count = int(summary.get("case_count") or 0)
+        step_count = int(summary.get("step_count") or 0)
+        issue_count = int(summary.get("issue_count") or 0)
+        fail_note = f" · {len(failures)} failed" if failures else ""
+        action = (
+            f"Complete · {case_count} cases · {step_count} steps · "
+            f"{total_seconds:.1f}s total{fail_note}"
+        )
+        self.state.set_workflow(
+            WorkflowStage.COMPLETE,
+            100,
+            action,
+            running=False,
+            elapsed_seconds=int(total_seconds),
+        )
+        # Per-case timing activity lines for the boss-facing log.
+        for timing in self.state.conversion_case_timings:
+            case_id = timing.get("case_id", "?")
+            seconds = float(timing.get("seconds") or 0.0)
+            ok = bool(timing.get("ok", True))
+            self._add_activity(
+                "INFO" if ok else "ERROR",
+                (
+                    f"{case_id}: {seconds:.1f}s · {timing.get('step_count', 0)} steps"
+                    if ok
+                    else f"{case_id}: failed after {seconds:.1f}s · {timing.get('error', '')}"
+                ),
+                progress=100,
+            )
+        self._add_activity(
+            "INFO",
+            (
+                f"Live Qwen finished · overall {total_seconds:.1f}s · "
+                f"{case_count} cases · {issue_count} naming/format issue(s)"
+            ),
+            progress=100,
+            details={"total_seconds": total_seconds, "summary": summary},
+        )
+        self.state.toast_requested.emit(
+            "Conversion complete",
+            f"{case_count} cases standardized to TC2 in {total_seconds:.1f}s.",
+        )
+        self._append_run(WorkflowStage.COMPLETE)
+        self.finished.emit(True)
+
     def cancel(self) -> bool:
         if not self.state.is_running:
             return False
 
         self._timer.stop()
+        if self._live_worker is not None:
+            # Interrupt the in-flight Ollama stream immediately; finished handler
+            # will clear running state once the worker acknowledges cancel.
+            self.state.set_workflow(
+                WorkflowStage.CONVERTING,
+                self.state.progress,
+                "Cancelling… stopping live Qwen now",
+                running=True,
+                elapsed_seconds=self.state.elapsed_seconds,
+            )
+            self.state.toast_requested.emit(
+                "Cancelling conversion",
+                "Stopping the current Qwen request. This should take only a moment.",
+            )
+            self._live_worker.request_cancel()
+            return True
         if self._conversion_operation_id and self.model_service is not None:
             self.model_service.cancel(self._conversion_operation_id)
             self._conversion_operation_id = ""
@@ -283,7 +549,7 @@ class DemoWorkflowService(QObject):
         )
         self.state.toast_requested.emit(
             "Conversion cancelled",
-            "The demo run stopped safely and can be restarted.",
+            "The run stopped safely and can be restarted.",
         )
         self._append_run(WorkflowStage.CANCELLED)
         self.cancelled.emit()
@@ -296,9 +562,12 @@ class DemoWorkflowService(QObject):
         return self.start()
 
     def advance_once(self) -> None:
-        """Advance one deterministic QTimer tick."""
+        """Advance one deterministic QTimer tick (demo mode only)."""
 
         if not self.state.is_running:
+            return
+        if self.is_bms_mode or self._live_worker is not None:
+            # Live BMS conversion is driven by the worker thread, not the timer.
             return
 
         if self._conversion_operation_id:
@@ -310,7 +579,7 @@ class DemoWorkflowService(QObject):
             self.state.set_workflow(
                 WorkflowStage.CONVERTING,
                 self.state.progress,
-                f"{self.state.model_name} is creating structured TC1 suggestions",
+                f"{self.state.model_name} is creating structured TC2 suggestions",
                 running=True,
                 elapsed_seconds=self._elapsed_ms // 1000,
             )
@@ -339,22 +608,19 @@ class DemoWorkflowService(QObject):
                 WorkflowStage.CONVERTING: (
                     f"{self.state.selected_row_count} selected source rows"
                 ),
-                WorkflowStage.VALIDATING: f"Steps 1–{self.state.step_count}",
+                WorkflowStage.VALIDATING: "approved TC2 functions and parameters",
             }.get(stage, "")
             self._add_activity(
                 "INFO",
-                f"{stage.value} stage started",
+                action,
                 progress=next_progress,
-                details={
-                    "reference": reference,
-                    "progress": next_progress,
-                },
+                details={"reference": reference},
             )
-            if stage is WorkflowStage.CONVERTING and self.has_live_model:
-                self._start_agent_conversion()
-        self.ticked.emit(next_progress, stage)
 
-        if next_progress >= 100:
+        self.ticked.emit(next_progress, stage)
+        if next_progress >= 40 and not self._used_live_agent and self.has_live_model:
+            self._start_agent_conversion()
+        if next_progress >= 100 and not self._conversion_operation_id:
             self._complete_run()
 
     def edit_step(self, step_number: int, field_name: str, value: str) -> bool:
@@ -576,20 +842,32 @@ class DemoWorkflowService(QObject):
         self._conversion_operation_id = ""
         self._used_live_agent = False
         self._agent_fallback_reason = ""
-        self.state.reset(build_demo_fixture())
+        self.state.reset()
         if self.model_service is not None:
             self.model_service.configure(
                 endpoint=self.state.model_endpoint,
                 model_id=self.state.model_id,
             )
             self.model_service.check_connection()
+        mode = getattr(self.state, "workspace_mode", "demo")
         self._add_activity(
             "INFO",
-            "Demo workspace reset to its original showcase data",
+            (
+                "BMS workspace reloaded · select cases and run live Qwen Convert"
+                if mode == "bms"
+                else "Demo workspace reset to its original showcase data"
+            ),
             progress=0,
         )
 
     def simulate_export(self, output_path: str | None = None) -> bool:
+        """Export readiness gate. BMS mode writes a real TC2 workbook."""
+
+        if self.is_bms_mode:
+            return self.export_tc2_workbook(output_path)
+        return self._simulate_demo_export(output_path)
+
+    def _simulate_demo_export(self, output_path: str | None = None) -> bool:
         if not self.state.export_eligible:
             self.state.export_succeeded = False
             message = (
@@ -612,6 +890,84 @@ class DemoWorkflowService(QObject):
             details={"file_written": False, "mode": "Demo Mode"},
         )
         self.state.export_completed.emit(True, path)
+        self.state.state_changed.emit()
+        return True
+
+    def export_tc2_workbook(self, output_path: str | None = None) -> bool:
+        """Write selected conversion results to a real TC2-layout .xlsx file."""
+
+        if not self.state.export_eligible:
+            self.state.export_succeeded = False
+            message = (
+                f"Export blocked by {self.state.critical_issue_count} critical "
+                f"and {self.state.review_issue_count} review-required issue(s)"
+            )
+            self._add_activity("ERROR", message)
+            self.state.export_completed.emit(False, message)
+            return False
+
+        from hil_test_case_converter.pipeline.export_blocks import (
+            proposed_steps_to_tc2_blocks,
+        )
+        from hil_test_case_converter.pipeline.tc2_io import write_tc2_workbook
+
+        default_dir = Path.home() / "Documents" / "HIL Exports"
+        path = Path(
+            output_path
+            or (default_dir / "BMS_Pack_Validation_Converted.xlsx")
+        )
+        if path.suffix.lower() not in {".xlsx", ".xlsm"}:
+            path = path.with_suffix(".xlsx")
+
+        blocks = proposed_steps_to_tc2_blocks(self.state.proposed_steps)
+        if not blocks:
+            self.state.export_succeeded = False
+            message = "No active TC2 steps available to export."
+            self._add_activity("ERROR", message)
+            self.state.export_completed.emit(False, message)
+            return False
+
+        try:
+            written = write_tc2_workbook(blocks, path)
+            report_path = written.with_suffix(".compliance.json")
+            report_path.write_text(
+                json.dumps(
+                    {
+                        "workbook": str(written),
+                        "case_count": len(blocks),
+                        "step_count": sum(len(block.steps) for block in blocks),
+                        "compliance_summary": dict(
+                            getattr(self.state, "compliance_summary", {}) or {}
+                        ),
+                        "issue_count": int(getattr(self.state, "review_issue_count", 0))
+                        + int(getattr(self.state, "critical_issue_count", 0)),
+                        "model_id": str(getattr(self.state, "model_id", "")),
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            self.state.export_succeeded = False
+            message = f"Could not write TC2 workbook: {exc}"
+            self._add_activity("ERROR", message)
+            self.state.export_completed.emit(False, message)
+            return False
+
+        self.state.export_succeeded = True
+        self.state.last_export_path = str(written)
+        message = f"TC2 workbook written: {written}"
+        self._add_activity(
+            "SUCCESS",
+            message,
+            details={
+                "file_written": True,
+                "mode": "bms",
+                "cases": len(blocks),
+                "report": str(report_path),
+            },
+        )
+        self.state.export_completed.emit(True, str(written))
         self.state.state_changed.emit()
         return True
 
@@ -785,12 +1141,12 @@ class DemoWorkflowService(QObject):
                 "warnings": self.state.warning_issue_count,
                 "review_required": self.state.review_issue_count,
                 "critical": self.state.critical_issue_count,
-                "reference": f"TC1 steps 1–{self.state.step_count}",
+                "reference": f"TC2 steps 1–{self.state.step_count}",
             },
         )
         self.state.toast_requested.emit(
             "Conversion complete",
-            "The proposed TC1 steps are ready for review.",
+            "The proposed TC2 steps are ready for review.",
         )
         self._append_run(WorkflowStage.COMPLETE)
         self.finished.emit(True)
@@ -896,7 +1252,7 @@ class DemoWorkflowService(QObject):
         self._used_live_agent = True
         self._add_activity(
             "SUCCESS",
-            f"{self.state.model_name} returned {result.step_count} structured TC1 suggestions",
+            f"{self.state.model_name} returned {result.step_count} structured TC2 suggestions",
             details={
                 "elapsed_seconds": round(result.elapsed_seconds, 2),
                 "input_rows": result.input_row_count,
@@ -929,7 +1285,7 @@ class DemoWorkflowService(QObject):
                         severity=ValidationSeverity.WARNING,
                         title="Source row omitted",
                         message=(
-                            f"Qwen returned no TC1 step for normalized source row "
+                            f"Qwen returned no TC2 step for normalized source row "
                             f"{source_row}."
                         ),
                         field="Coverage",

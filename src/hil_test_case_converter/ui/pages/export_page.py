@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QCheckBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -54,10 +55,20 @@ class ExportPage(ScrollPage):
         super().__init__(parent)
         self.state = state
         self.service = service
+        self._bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
+        default_folder = (
+            str(Path.home() / "Documents" / "HIL Exports")
+            if self._bms_mode
+            else self.DEFAULT_OUTPUT_PATH
+        )
 
         self.header = PageHeader(
-            "Prepare the TC1 output",
-            "Confirm the file name and complete any required review.",
+            "Export the TC2 workbook" if self._bms_mode else "Prepare the TC1 output",
+            (
+                "Choose a folder and write the standardized TC2 Excel file."
+                if self._bms_mode
+                else "Confirm the file name and complete any required review."
+            ),
         )
         self.readiness_badge = StatusBadge("Blocked", "danger")
         self.header.add_action(self.readiness_badge)
@@ -70,7 +81,9 @@ class ExportPage(ScrollPage):
         destination = Card(margins=(18, 16, 18, 16), spacing=13)
         destination_title = make_label("Output file details", "sectionTitle")
         destination_title.setToolTip(
-            "These values preview the future exported file."
+            "Choose where the TC2 workbook will be written."
+            if self._bms_mode
+            else "These values preview the future exported file."
         )
         destination_title.setAccessibleDescription(destination_title.toolTip())
         destination.layout_.addWidget(destination_title)
@@ -78,15 +91,17 @@ class ExportPage(ScrollPage):
         form.setSpacing(10)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         self.output_name = QLineEdit(self.DEFAULT_OUTPUT_NAME)
-        self.output_path = QLineEdit(self.DEFAULT_OUTPUT_PATH)
+        self.output_path = QLineEdit(default_folder)
         self.output_name.setCursorPosition(0)
         self.output_path.setCursorPosition(0)
-        self.output_name.setAccessibleName("Preview output file name")
-        self.output_path.setAccessibleName("Preview output folder")
+        self.output_name.setAccessibleName("Output file name")
+        self.output_path.setAccessibleName("Output folder")
         self.output_name.setToolTip(self.DEFAULT_OUTPUT_NAME)
-        self.output_path.setToolTip(self.DEFAULT_OUTPUT_PATH)
+        self.output_path.setToolTip(default_folder)
         self.output_path.setAccessibleDescription(
-            "Fixed demonstration path; no folder is accessed."
+            "Folder for the exported TC2 workbook."
+            if self._bms_mode
+            else "Fixed demonstration path; no folder is accessed."
         )
         self.output_path.setReadOnly(True)
         self.browse_button = make_button(
@@ -94,10 +109,13 @@ class ExportPage(ScrollPage):
             "secondary",
             icon=themed_icon("fa6s.folder-open"),
         )
-        self.browse_button.setEnabled(False)
+        self.browse_button.setEnabled(self._bms_mode)
         self.browse_button.setToolTip(
-            "Unavailable in Demo Mode because no output file is written."
+            "Choose the folder for the TC2 workbook."
+            if self._bms_mode
+            else "Unavailable in Demo Mode because no output file is written."
         )
+        self.browse_button.clicked.connect(self._browse_folder)
         path_row = QHBoxLayout()
         path_row.addWidget(self.output_path, 1)
         path_row.addWidget(self.browse_button)
@@ -150,12 +168,16 @@ class ExportPage(ScrollPage):
         action_row = QHBoxLayout()
         action_row.addStretch()
         self.export_button = make_button(
-            "Run export simulation",
+            "Export TC2 workbook" if self._bms_mode else "Run export simulation",
             "primary",
             icon=themed_icon("fa6s.file-export", "#FFFFFF"),
-            tooltip="Show the successful export state without writing a file",
+            tooltip=(
+                "Write a real TC2-layout Excel workbook to the chosen folder."
+                if self._bms_mode
+                else "Show the successful export state without writing a file"
+            ),
         )
-        self.export_button.clicked.connect(self._simulate_export)
+        self.export_button.clicked.connect(self._run_export)
         action_row.addWidget(self.export_button)
         destination.layout_.addLayout(action_row)
         top.addWidget(destination, 3)
@@ -186,10 +208,18 @@ class ExportPage(ScrollPage):
             margins=(14, 10, 14, 10),
             spacing=10,
         )
-        details_header.layout_.addWidget(StatusBadge("TC1 template", "info"))
+        self.template_badge = StatusBadge(
+            "TC2 template" if self._bms_mode else "TC1 template",
+            "info",
+        )
+        details_header.layout_.addWidget(self.template_badge)
         details_header.layout_.addWidget(
             make_label(
-                "16 proposed steps · report details and P1–P5 parameters",
+                (
+                    "Steps as columns · Function + Parameter 1–5 rows"
+                    if self._bms_mode
+                    else "16 proposed steps · report details and P1–P5 parameters"
+                ),
                 "muted",
             ),
             1,
@@ -225,9 +255,14 @@ class ExportPage(ScrollPage):
         mapping_header_layout = QVBoxLayout(mapping_header)
         mapping_header_layout.setContentsMargins(16, 13, 16, 11)
         mapping_header_layout.setSpacing(0)
-        mapping_title = make_label("TC1 output layout", "sectionTitle")
+        mapping_title = make_label(
+            "TC2 output layout" if self._bms_mode else "TC1 output layout",
+            "sectionTitle",
+        )
         mapping_title.setToolTip(
-            "The output template defines these destinations; the company input format remains unknown."
+            "Company TC2 layout: each test case is a block with steps as columns."
+            if self._bms_mode
+            else "The output template defines these destinations; the company input format remains unknown."
         )
         mapping_title.setAccessibleDescription(mapping_title.toolTip())
         mapping_header_layout.addWidget(mapping_title)
@@ -235,18 +270,32 @@ class ExportPage(ScrollPage):
         self.mapping_table = QTableView()
         self.mapping_model = QStandardItemModel()
         self.mapping_model.setHorizontalHeaderLabels(
-            ["TC1 cells", "Information", "Current demo value"]
+            ["TC2 cells", "Information", "Current value"]
+            if self._bms_mode
+            else ["TC1 cells", "Information", "Current demo value"]
         )
-        rows = [
-            ("B5", "Report name", ""),
-            ("B6", "Log file name", ""),
-            ("B7", "Log file format", ""),
-            ("D7:D106", "Step numbers", "1 through 100"),
-            ("E7:E106", "Function for each step", "xILWrite, wait, xILReadCompare…"),
-            ("F7:J106", "Parameters P1 through P5", "Variable, value, tolerance, unit…"),
-            ("O7:O16", "Functions allowed by TC1", "Kept unchanged"),
-            ("Rows 107–108", "Template leftovers", "Preserved; never used as numbered steps"),
-        ]
+        rows = (
+            [
+                ("E4", "Test case id", "TC1, TC2, …"),
+                ("E5", "Row label", "Function"),
+                ("E6:E10", "Parameter labels", "Parameter 1–5"),
+                ("F4…", "Step headers", "Step1, Step2, …"),
+                ("F5…", "Function per step", "xILWrite, wait, xILReadCompare…"),
+                ("F6:F10…", "Parameters P1–P5", "Variable, value, unit…"),
+                ("Unused cols", "Padding", "Filled with empty"),
+            ]
+            if self._bms_mode
+            else [
+                ("B5", "Report name", ""),
+                ("B6", "Log file name", ""),
+                ("B7", "Log file format", ""),
+                ("D7:D106", "Step numbers", "1 through 100"),
+                ("E7:E106", "Function for each step", "xILWrite, wait, xILReadCompare…"),
+                ("F7:J106", "Parameters P1 through P5", "Variable, value, tolerance, unit…"),
+                ("O7:O16", "Functions allowed by TC1", "Kept unchanged"),
+                ("Rows 107–108", "Template leftovers", "Preserved; never used as numbered steps"),
+            ]
+        )
         for row in rows:
             self.mapping_model.appendRow([QStandardItem(value) for value in row])
         self.mapping_table.setModel(self.mapping_model)
@@ -258,12 +307,21 @@ class ExportPage(ScrollPage):
         self.mapping_table.setColumnWidth(0, 110)
         self.mapping_table.setColumnWidth(1, 150)
         self.mapping_table.horizontalHeader().setStretchLastSection(True)
-        self.mapping_table.setAccessibleName("Verified TC1 output cell mapping")
+        self.mapping_table.setAccessibleName(
+            "Verified TC2 output cell mapping"
+            if self._bms_mode
+            else "Verified TC1 output cell mapping"
+        )
         mapping.layout_.addWidget(self.mapping_table)
         lower.addWidget(mapping, 3)
 
         preview = Card(margins=(18, 16, 18, 16), spacing=11)
-        preview.layout_.addWidget(make_label("Demo package summary", "sectionTitle"))
+        preview.layout_.addWidget(
+            make_label(
+                "Export package summary" if self._bms_mode else "Demo package summary",
+                "sectionTitle",
+            )
+        )
         self.summary_rows: dict[str, QLabel] = {}
         for key, value in [
             ("Proposed steps", "—"),
@@ -291,18 +349,29 @@ class ExportPage(ScrollPage):
         self.success_card.layout_.addWidget(success_icon)
         success_text = QVBoxLayout()
         success_text.setSpacing(3)
-        success_title = make_label("Export simulation complete", "sectionTitle")
-        success_title.setToolTip(
-            "The workflow reached its success state, but no Excel file was created."
+        self.success_title = make_label(
+            "TC2 workbook written" if self._bms_mode else "Export simulation complete",
+            "sectionTitle",
         )
-        success_title.setAccessibleDescription(success_title.toolTip())
-        success_text.addWidget(success_title)
+        self.success_title.setToolTip(
+            "The standardized TC2 Excel file was written to disk."
+            if self._bms_mode
+            else "The workflow reached its success state, but no Excel file was created."
+        )
+        self.success_title.setAccessibleDescription(self.success_title.toolTip())
+        success_text.addWidget(self.success_title)
         self.success_card.layout_.addLayout(success_text, 1)
-        open_file = make_button("Open file", "secondary")
-        open_folder = make_button("Open folder", "secondary")
-        for button in (open_file, open_folder):
+        self.open_file_button = make_button("Open file", "secondary")
+        self.open_folder_button = make_button("Open folder", "secondary")
+        self.open_file_button.clicked.connect(self._open_exported_file)
+        self.open_folder_button.clicked.connect(self._open_exported_folder)
+        for button in (self.open_file_button, self.open_folder_button):
             button.setEnabled(False)
-            button.setToolTip("Unavailable because this prototype does not create a file.")
+            button.setToolTip(
+                "Open the written workbook."
+                if self._bms_mode
+                else "Unavailable because this prototype does not create a file."
+            )
             self.success_card.layout_.addWidget(button)
         self.success_card.setVisible(False)
         self.content_layout.addWidget(self.success_card)
@@ -329,11 +398,26 @@ class ExportPage(ScrollPage):
         if completed is not None:
             completed.connect(self._export_completed)
 
-    def _browse_demo(self) -> None:
-        self._emit_toast(
-            "Folder browsing is not connected in this prototype.",
-            "info",
+    def _browse_folder(self) -> None:
+        if not self._bms_mode:
+            self._emit_toast(
+                "Folder browsing is not connected in this prototype.",
+                "info",
+            )
+            return
+        chosen = QFileDialog.getExistingDirectory(
+            self,
+            "Choose export folder",
+            self.output_path.text().strip()
+            or str(Path.home() / "Documents" / "HIL Exports"),
         )
+        if chosen:
+            self.output_path.setText(chosen)
+            self.output_path.setToolTip(chosen)
+            self._output_options_changed()
+
+    def _run_export(self) -> None:
+        self._simulate_export()
 
     def _simulate_export(self) -> None:
         if not bool(getattr(self.state, "export_eligible", False)):
@@ -343,15 +427,40 @@ class ExportPage(ScrollPage):
         if not output_name:
             self._emit_toast("Enter an output file name before continuing.", "warning")
             return
-        destination = str(PureWindowsPath(self.output_path.text()) / output_name)
+        folder = self.output_path.text().strip()
+        if self._bms_mode:
+            destination = str(Path(folder) / output_name)
+        else:
+            destination = str(PureWindowsPath(folder) / output_name)
         if self.service.simulate_export(destination):
-            self._emit_toast("Export simulation complete; no file was written.", "success")
+            if self._bms_mode:
+                self._emit_toast(
+                    f"TC2 workbook written to {destination}",
+                    "success",
+                )
+            else:
+                self._emit_toast(
+                    "Export simulation complete; no file was written.",
+                    "success",
+                )
 
     def _export_completed(self, success: bool, _path: str) -> None:
         self.success_card.setVisible(success)
         self.refresh()
 
+    def _open_exported_file(self) -> None:
+        path = str(getattr(self.state, "last_export_path", "") or "")
+        if path and Path(path).exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _open_exported_folder(self) -> None:
+        path = str(getattr(self.state, "last_export_path", "") or "")
+        folder = str(Path(path).parent) if path else self.output_path.text().strip()
+        if folder and Path(folder).exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
     def refresh(self) -> None:
+        self._bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         state_eligible = bool(getattr(self.state, "export_eligible", False))
         output_name_valid = bool(self.output_name.text().strip())
         eligible = state_eligible and output_name_valid
@@ -361,13 +470,22 @@ class ExportPage(ScrollPage):
             getattr(self.state, "export_configuration_blockers", ())
         )
         self.export_button.setEnabled(eligible)
-        self.export_button.setToolTip(
-            "Preview the successful export state; no file will be written."
-            if eligible
-            else "Enter a non-empty output file name."
-            if state_eligible and not output_name_valid
-            else "Resolve all critical and review-required findings before export."
-        )
+        if self._bms_mode:
+            self.export_button.setToolTip(
+                "Write the TC2 workbook to the chosen folder."
+                if eligible
+                else "Enter a non-empty output file name."
+                if state_eligible and not output_name_valid
+                else "Resolve all critical and review-required findings before export."
+            )
+        else:
+            self.export_button.setToolTip(
+                "Preview the successful export state; no file will be written."
+                if eligible
+                else "Enter a non-empty output file name."
+                if state_eligible and not output_name_valid
+                else "Resolve all critical and review-required findings before export."
+            )
         self.readiness_badge.set_status(
             "success" if eligible else "danger",
             "Ready" if eligible else "Blocked",
@@ -458,7 +576,18 @@ class ExportPage(ScrollPage):
             item = self.mapping_model.item(row, 2)
             if item is not None:
                 item.setText(value)
-        self.success_card.setVisible(bool(getattr(self.state, "export_succeeded", False)))
+        exported = bool(getattr(self.state, "export_succeeded", False))
+        self.success_card.setVisible(exported)
+        export_path = str(getattr(self.state, "last_export_path", "") or "")
+        file_exists = bool(export_path) and Path(export_path).exists()
+        if self._bms_mode:
+            self.open_file_button.setEnabled(exported and file_exists)
+            self.open_folder_button.setEnabled(
+                exported and (file_exists or Path(self.output_path.text()).exists())
+            )
+        else:
+            self.open_file_button.setEnabled(False)
+            self.open_folder_button.setEnabled(False)
 
     def _output_options_changed(self, *_args: Any) -> None:
         """Refresh the package preview and invalidate an older success state."""
@@ -471,7 +600,11 @@ class ExportPage(ScrollPage):
 
     def _reset_demo_controls(self) -> None:
         self.output_name.setText(self.DEFAULT_OUTPUT_NAME)
-        self.output_path.setText(self.DEFAULT_OUTPUT_PATH)
+        self.output_path.setText(
+            str(Path.home() / "Documents" / "HIL Exports")
+            if getattr(self.state, "workspace_mode", "") == "bms"
+            else self.DEFAULT_OUTPUT_PATH
+        )
         self.output_name.setCursorPosition(0)
         self.output_path.setCursorPosition(0)
         self.validation_report.setChecked(True)

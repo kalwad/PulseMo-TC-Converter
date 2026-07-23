@@ -1,0 +1,25 @@
+functions:
+  - name: xILInit
+    parameters: [Configuration]
+    purpose: Initialize the xIL experiment and establish bench state.
+  - name: xILWrite
+    parameters: [Variable, Value, Unit, Ramp]
+    purpose: Write a value to a controllable HIL input channel.
+  - name: xILRead
+    parameters: [Variable, Destination]
+    purpose: Read the current value of one signal or measurement.
+  - name: xILReadCompare
+    parameters: [Variable, Expected, Tolerance, Unit]
+    purpose: Read a channel and compare it with an expected value.
+  - name: wait
+    parameters: [Duration, Unit]
+    purpose: Pause execution for a deterministic interval.
+  - name: xILRevert
+    parameters: [Variable]
+    purpose: Restore one channel to its value before the test.
+  - name: xILRevertAll
+    parameters: []
+    purpose: Restore every written channel to its pre-test value.
+  - name: empty
+    parameters: []
+    purpose: Intentionally blank step filler in the TC2 template.

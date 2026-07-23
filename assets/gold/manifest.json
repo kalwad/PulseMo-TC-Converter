@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "description": "Gold evaluation pair: BMS Impact Response cases → TC2.xlsx blocks TC1–TC10.",
+  "input_workbook": "BMS_Test_Procedures_LB_6B_CR7.xlsx",
+  "gold_workbook": "TC2.xlsx",
+  "gold_sheet": "TestCase",
+  "domain": "bms",
+  "max_steps": 50,
+  "cases": [
+    {
+      "output_tc_id": "TC1",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_001"
+    },
+    {
+      "output_tc_id": "TC2",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_002"
+    },
+    {
+      "output_tc_id": "TC3",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_003"
+    },
+    {
+      "output_tc_id": "TC4",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_004"
+    },
+    {
+      "output_tc_id": "TC5",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_005"
+    },
+    {
+      "output_tc_id": "TC6",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_006"
+    },
+    {
+      "output_tc_id": "TC7",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_007"
+    },
+    {
+      "output_tc_id": "TC8",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_008"
+    },
+    {
+      "output_tc_id": "TC9",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_009"
+    },
+    {
+      "output_tc_id": "TC10",
+      "sheet": "Impact Response",
+      "test_case_id": "TC_ImpactResponse_010"
+    }
+  ]
+}

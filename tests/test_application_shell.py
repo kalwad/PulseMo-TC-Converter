@@ -115,13 +115,13 @@ def test_theme_and_accent_apply_live_and_round_trip_through_qsettings(
     assert app.styleSheet()
 
     page.accent_buttons[1].click()
-    assert window.theme.accent == "#0891B2"
+    assert window.theme.accent == "#1E7BFF"
     settings.sync()
 
     persisted = QSettings(str(path), QSettings.Format.IniFormat)
     restored = ThemeManager(app, persisted)
     assert restored.mode == "dark"
-    assert restored.accent == "#0891B2"
+    assert restored.accent == "#1E7BFF"
 
 
 def test_global_status_bar_tracks_workflow_and_export_readiness(

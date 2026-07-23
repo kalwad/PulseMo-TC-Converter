@@ -164,7 +164,7 @@ def test_configuration_saves_complete_in_memory_setup(application_harness) -> No
     page._save_configuration()
 
     assert state.domain_profile == "Vehicle Control Unit (VCU)"
-    assert state.output_template == "TC1.xlsx"
+    assert state.output_template == "TC2.xlsx"
     assert state.report_name == "VCU Validation"
     assert state.log_name == "VCU_Run_001"
     assert state.mdf_format == "MDF 3.30 (.mdf)"

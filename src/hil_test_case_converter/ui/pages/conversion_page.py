@@ -36,14 +36,14 @@ def _value(value: Any) -> str:
 
 
 class ConversionPage(QWidget):
-    """Run and observe the non-blocking prepared-sample conversion workflow."""
+    """Run and observe live Qwen conversion of selected BMS cases to TC2."""
 
     STAGES = ["Extracting", "Retrieving", "Converting", "Validating"]
     STAGE_LABELS = {
-        "Extracting": "1 · Read rows",
-        "Retrieving": "2 · Find evidence",
-        "Converting": "3 · Build TC1",
-        "Validating": "4 · Check output",
+        "Extracting": "1 · Read cases",
+        "Retrieving": "2 · Load libraries",
+        "Converting": "3 · Live Qwen → TC2",
+        "Validating": "4 · Check format",
     }
 
     def __init__(
@@ -58,21 +58,21 @@ class ConversionPage(QWidget):
         self.setProperty("role", "page")
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 16, 24, 16)
-        root.setSpacing(10)
+        root.setContentsMargins(28, 22, 28, 22)
+        root.setSpacing(14)
 
         self.header = PageHeader(
-            "Conversion run",
-            "Build a TC1 proposal, show every stage, and stop safely at any time.",
+            "Conversion",
+            "Run live local Qwen on the selected BMS cases and standardize them to TC2 format.",
         )
         self.start_button = make_button(
-            "Start sample conversion",
+            "Start conversion",
             "primary",
             icon=themed_icon("fa6s.play", "#FFFFFF"),
         )
         self.start_button.setToolTip(
-            "Uses local Qwen when available, then runs deterministic checks. "
-            "No customer workbook or output file is changed."
+            "Calls local Qwen for each selected BMS case, then applies light format repair. "
+            "Progress and per-case timing update live."
         )
         self.cancel_button = make_button(
             "Cancel run",
@@ -80,15 +80,15 @@ class ConversionPage(QWidget):
             icon=themed_icon("fa6s.stop", "#EF4444"),
         )
         self.cancel_button.setToolTip(
-            "Stops the sample run and keeps the current review results."
+            "Stops live Qwen immediately and discards the in-progress run."
         )
         self.cancel_button.setEnabled(False)
         self.review_button = make_button(
-            "Review proposed steps",
+            "Open Review",
             "primary",
             icon=themed_icon("fa6s.arrow-right", "#FFFFFF"),
         )
-        self.review_button.setToolTip("Continue to Review after the demo run completes.")
+        self.review_button.setToolTip("Review company-standard TC2 steps after conversion finishes.")
         self.review_button.setVisible(False)
         self.review_button.clicked.connect(self._open_review)
         self.header.add_action(self.cancel_button)
@@ -110,10 +110,12 @@ class ConversionPage(QWidget):
 
         progress_top = QHBoxLayout()
         self.run_state_label = make_label("Ready to start", "sectionTitle")
-        self.current_action = make_label("Demo workspace ready", "muted")
+        self.current_action = make_label("Select BMS cases, then start live Qwen conversion.", "muted")
         progress_top.addWidget(self.run_state_label)
         progress_top.addWidget(self.current_action, 1)
-        self.elapsed_badge = StatusBadge("00:00 elapsed", "neutral")
+        self.case_timing_badge = StatusBadge("Case —", "neutral")
+        self.elapsed_badge = StatusBadge("Overall 00:00", "neutral")
+        progress_top.addWidget(self.case_timing_badge)
         progress_top.addWidget(self.elapsed_badge)
         card.layout_.addLayout(progress_top)
 
@@ -122,7 +124,7 @@ class ConversionPage(QWidget):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(False)
-        self.progress_bar.setAccessibleName("Demo conversion progress")
+        self.progress_bar.setAccessibleName("Live conversion progress")
         progress_row.addWidget(self.progress_bar, 1)
         self.progress_value = make_label("0%", "bodyStrong")
         self.progress_value.setMinimumWidth(40)
@@ -137,10 +139,10 @@ class ConversionPage(QWidget):
             badge = StatusBadge(self.STAGE_LABELS[stage], "neutral")
             badge.setToolTip(
                 {
-                    "Extracting": "Read the selected synthetic workbook rows.",
-                    "Retrieving": "Find simulated supporting passages in reference documents.",
-                    "Converting": "Propose standardized TC1 functions and parameters.",
-                    "Validating": "Apply deterministic checks and identify review items.",
+                    "Extracting": "Load the selected BMS cases from the workbook.",
+                    "Retrieving": "Use approved TC2 functions and company variable names.",
+                    "Converting": "Live local Qwen rewrites each case into TC2 steps.",
+                    "Validating": "Check functions, arity, and standardized signal names.",
                 }[stage]
             )
             self.stage_badges[stage.lower()] = badge
@@ -159,7 +161,7 @@ class ConversionPage(QWidget):
         self.preflight_badge = StatusBadge("Ready", "success")
         summary.layout_.addWidget(self.preflight_badge)
         self.scope_summary = make_label(
-            "126 rows · TC1 output · demo services ready",
+            "Select cases · TC2 output · live Qwen",
             "muted",
         )
         summary.layout_.addWidget(self.scope_summary, 1)
@@ -359,30 +361,41 @@ class ConversionPage(QWidget):
     def refresh(self, *_args: Any) -> None:
         progress = int(getattr(self.state, "progress", 0))
         action = str(
-            getattr(self.state, "current_action", "Ready to start the sample conversion.")
+            getattr(self.state, "current_action", "Ready to convert selected BMS cases.")
         )
         running = bool(getattr(self.state, "is_running", False))
         elapsed = int(getattr(self.state, "elapsed_seconds", 0))
         stage = getattr(self.state, "workflow_stage", "ready")
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
+        completed = bool(getattr(self.state, "conversion_completed", False))
 
         self._on_progress(progress, action)
         stage_text = _value(stage)
         if running:
-            self.run_state_label.setText(f"{stage_text} · sample run in progress")
-        elif progress >= 100:
-            self.run_state_label.setText("Demo conversion complete")
+            case_id = str(getattr(self.state, "conversion_current_case", "") or "")
+            case_index = int(getattr(self.state, "conversion_case_index", 0) or 0)
+            case_total = int(getattr(self.state, "conversion_case_total", 0) or 0)
+            if case_total:
+                self.run_state_label.setText(
+                    f"Live Qwen · case {case_index}/{case_total}"
+                    + (f" · {case_id}" if case_id else "")
+                )
+            else:
+                self.run_state_label.setText(f"{stage_text} · converting")
+        elif completed or progress >= 100:
+            total = float(getattr(self.state, "conversion_total_seconds", elapsed) or elapsed)
+            self.run_state_label.setText(f"Complete · {total:.1f}s overall")
         elif "cancel" in stage_text.lower():
-            self.run_state_label.setText("Demo run cancelled safely")
+            self.run_state_label.setText("Cancelled")
         else:
             self.run_state_label.setText("Ready to start")
 
-        self.start_button.setEnabled(not running)
         self.start_button.setText(
-            "Restart conversion" if progress >= 100 else "Start sample conversion"
+            "Restart conversion" if (completed or progress >= 100) else "Start conversion"
         )
-        self.review_button.setVisible(progress >= 100 and not running)
+        self.review_button.setVisible((completed or progress >= 100) and not running)
         self.cancel_button.setEnabled(running)
-        self.elapsed_badge.setText(f"{elapsed // 60:02d}:{elapsed % 60:02d} elapsed")
+        self._update_timing_badges()
         self._update_stage_badges(stage)
 
         selected_rows = [
@@ -390,13 +403,13 @@ class ConversionPage(QWidget):
             for row in getattr(self.state, "source_rows", [])
             if bool(getattr(row, "selected", True))
         ]
-        first_row = min(selected_rows, default=8)
-        last_row = max(selected_rows, default=133)
+        first_row = min(selected_rows, default=0)
+        last_row = max(selected_rows, default=0)
         self.preflight_details["Input workbook"].setText(
-            f"{len(selected_rows)} populated rows selected"
+            f"{len(selected_rows)} cases selected"
         )
         self.preflight_details["Output template"].setText(
-            str(getattr(self.state, "output_template", "TC1.xlsx"))
+            str(getattr(self.state, "output_template", "TC2.xlsx"))
         )
         self.preflight_details["Function library"].setText(
             f"{getattr(self.state, 'function_count', 8)} enabled"
@@ -405,18 +418,17 @@ class ConversionPage(QWidget):
             f"{getattr(self.state, 'enabled_variable_count', getattr(self.state, 'variable_count', 523))} enabled"
         )
         preflight = self.service.preflight()
-        failed_documents = int(preflight.get("documents_with_errors", 0))
         usable_documents = int(preflight.get("usable_documents", 0))
         model_ready = bool(preflight.get("model_ready", False))
         model_status = _value(getattr(self.state, "model_status", "Unavailable"))
         self.preflight_details["AI & knowledge"].setText(
-            f"Local model {model_status} · {usable_documents} usable docs"
-            + (f" · {failed_documents} excluded" if failed_documents else "")
+            f"Local Qwen {model_status}"
+            + (f" · {usable_documents} docs" if not bms_mode else " · live conversion")
         )
         input_ready = bool(selected_rows)
         function_ready = int(getattr(self.state, "function_count", 0)) > 0
         variable_ready = int(getattr(self.state, "enabled_variable_count", 0)) > 0
-        knowledge_ready = model_ready and usable_documents > 0
+        knowledge_ready = model_ready if bms_mode else (model_ready and usable_documents > 0)
         readiness = {
             "Input workbook": input_ready,
             "Output template": bool(getattr(self.state, "output_template", "")),
@@ -433,83 +445,136 @@ class ConversionPage(QWidget):
             check.style().polish(check)
         blocking_reasons: list[str] = []
         if not input_ready:
-            blocking_reasons.append("select rows")
+            blocking_reasons.append("select cases")
         if not function_ready:
             blocking_reasons.append("enable an action")
         if not variable_ready:
             blocking_reasons.append("enable a signal group")
         if not model_ready:
-            blocking_reasons.append("check the local model")
-        if usable_documents <= 0:
+            blocking_reasons.append("start local Qwen")
+        if usable_documents <= 0 and not bms_mode:
             blocking_reasons.append("add a usable document")
-        self.preflight_badge.set_status(
-            "danger"
-            if blocking_reasons
-            else "warning"
-            if failed_documents
-            else "success",
-            (
-                "Blocked · " + ", ".join(blocking_reasons)
-                if blocking_reasons
-                else f"Ready · {failed_documents} reference skipped"
-                if failed_documents
-                else "All checks ready"
-            ),
-        )
-        self.preflight_badge.setToolTip(
-            "Resolve every blocked item before starting the sample conversion."
-            if blocking_reasons
-            else "A failed reference document is an advisory in Demo Mode and does not stop the run."
-            if failed_documents
-            else "Every required sample input is ready."
-        )
+
+        if running:
+            case_index = int(getattr(self.state, "conversion_case_index", 0) or 0)
+            case_total = int(getattr(self.state, "conversion_case_total", 0) or 0)
+            badge_text = (
+                f"Converting {case_index}/{case_total}"
+                if case_total
+                else "Converting…"
+            )
+            self.preflight_badge.set_status("info", badge_text)
+        elif completed and not blocking_reasons:
+            summary = getattr(self.state, "compliance_summary", {}) or {}
+            total = float(getattr(self.state, "conversion_total_seconds", 0.0) or 0.0)
+            self.preflight_badge.set_status(
+                "success",
+                f"Complete · {int(summary.get('case_count', 0))} cases · {total:.1f}s",
+            )
+            self.preflight_badge.setToolTip(
+                "Live Qwen finished. Open Review to verify company-standard TC2 steps."
+            )
+        elif blocking_reasons:
+            self.preflight_badge.set_status(
+                "danger",
+                "Blocked · " + ", ".join(blocking_reasons),
+            )
+            self.preflight_badge.setToolTip(
+                "Resolve every blocked item before starting live conversion."
+            )
+        else:
+            self.preflight_badge.set_status(
+                "success",
+                f"Ready to convert · {len(selected_rows)} cases selected",
+            )
+            self.preflight_badge.setToolTip(
+                "Local Qwen will convert each selected BMS case into TC2 format."
+            )
 
         self.scope_values["Worksheet"].setText(
-            str(getattr(self.state, "worksheet_name", "Test Cases"))
+            str(getattr(self.state, "worksheet_name", "BMS"))
         )
         self.scope_values["Rows"].setText(
-            f"{first_row}–{last_row} · {len(selected_rows)} rows"
+            f"{first_row}–{last_row} · {len(selected_rows)} cases"
+            if selected_rows
+            else "No cases selected"
         )
-        self.scope_values["Output"].setText(
-            f"{getattr(self.state, 'step_count', 16)} TC1 steps"
-        )
+        template = str(getattr(self.state, "output_template", "TC2.xlsx"))
+        self.scope_values["Output"].setText(f"{template} · company format")
         self.scope_values["Mode"].setText(
-            "All populated rows"
-            if len(selected_rows) == getattr(self.state, "row_count", 126)
-            else "Selected source range"
+            "Live Qwen · selected BMS cases" if bms_mode else "Demo conversion"
         )
         self.scope_summary.setText(
-            f"{len(selected_rows)} rows · TC1 output · "
-            + ("demo services ready" if not blocking_reasons else "setup needs attention")
+            f"{len(selected_rows)} cases · {template} · "
+            + (
+                "live Qwen ready"
+                if not blocking_reasons and not running
+                else "converting…"
+                if running
+                else "setup needs attention"
+            )
         )
         self.start_button.setEnabled(not running and bool(preflight.get("ok", False)))
 
-    def _on_progress(self, progress: int, action: str) -> None:
-        waiting_for_qwen = (
-            bool(getattr(self.state, "is_running", False))
-            and "qwen" in action.casefold()
-            and "suggestion" in action.casefold()
+    def _format_seconds(self, seconds: float) -> str:
+        total = max(0, int(seconds))
+        return f"{total // 60:02d}:{total % 60:02d}"
+
+    def _update_timing_badges(self) -> None:
+        case_elapsed = float(
+            getattr(self.state, "conversion_case_elapsed_seconds", 0.0) or 0.0
         )
-        if waiting_for_qwen:
-            self.progress_bar.setRange(0, 0)
-            self.progress_value.setMinimumWidth(72)
-            self.progress_value.setText("Working…")
-            self.progress_bar.setAccessibleDescription(
-                "Qwen is generating structured TC1 suggestions."
+        overall = float(
+            getattr(self.state, "conversion_total_seconds", 0.0)
+            or getattr(self.state, "elapsed_seconds", 0)
+            or 0.0
+        )
+        case_id = str(getattr(self.state, "conversion_current_case", "") or "")
+        running = bool(getattr(self.state, "is_running", False))
+        timings = list(getattr(self.state, "conversion_case_timings", []) or [])
+        if running and case_id:
+            self.case_timing_badge.set_status(
+                "info",
+                f"This case {self._format_seconds(case_elapsed)}",
             )
+        elif timings:
+            last = timings[-1]
+            last_sec = float(last.get("seconds") or 0.0)
+            last_id = str(last.get("case_id") or "case")
+            self.case_timing_badge.set_status(
+                "success" if last.get("ok", True) else "danger",
+                f"Last {last_id}: {last_sec:.1f}s",
+            )
+        else:
+            self.case_timing_badge.set_status("neutral", "Case —")
+        self.elapsed_badge.setText(f"Overall {self._format_seconds(overall)}")
+
+    def _on_progress(self, progress: int, action: str) -> None:
+        running = bool(getattr(self.state, "is_running", False))
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
+        if running and bms_mode:
+            # Determinate by completed cases; keep label informative while a case runs.
+            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(progress)
+            case_index = int(getattr(self.state, "conversion_case_index", 0) or 0)
+            case_total = int(getattr(self.state, "conversion_case_total", 0) or 0)
+            self.progress_value.setMinimumWidth(72)
+            self.progress_value.setText(
+                f"{case_index}/{case_total}" if case_total else f"{progress}%"
+            )
+            self.progress_bar.setAccessibleDescription(action)
         else:
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(progress)
             self.progress_value.setMinimumWidth(40)
             self.progress_value.setText(f"{progress}%")
             self.progress_bar.setAccessibleDescription(
-                f"Sample conversion is {progress} percent complete."
+                f"Conversion is {progress} percent complete."
             )
         self.current_action.setText(action)
-        elapsed = int(getattr(self.state, "elapsed_seconds", 0))
-        self.elapsed_badge.setText(f"{elapsed // 60:02d}:{elapsed % 60:02d} elapsed")
-        self.start_button.setEnabled(not bool(getattr(self.state, "is_running", False)))
-        self.cancel_button.setEnabled(bool(getattr(self.state, "is_running", False)))
+        self._update_timing_badges()
+        self.start_button.setEnabled(not running)
+        self.cancel_button.setEnabled(running)
 
     def _on_workflow(self, stage: Any) -> None:
         self._update_stage_badges(stage)

@@ -6,12 +6,12 @@ from hil_test_case_converter.core import ApprovalStatus, WorkflowStage
 
 
 def _select_review_source_row(page, source_row: int) -> None:
-    source_index = page.step_model.index(source_row, 0)
-    proxy_index = page.proxy.mapFromSource(source_index)
-    assert proxy_index.isValid()
-    page.steps_table.view.setCurrentIndex(proxy_index)
-    page.steps_table.view.selectRow(proxy_index.row())
-
+    # Primary Review UI is the gold/generated diff table.
+    page.diff_table.view.selectRow(source_row)
+    page.diff_table.view.setCurrentIndex(page.diff_model.index(source_row, 0))
+    page._selected_step_row = source_row
+    page._update_inspector(source_row)
+    page._select_corresponding_source(source_row)
 
 def test_conversion_can_cancel_restart_and_complete_without_blocking(
     application_harness,
@@ -190,7 +190,7 @@ def test_current_library_scope_blocks_stale_review_output(
     assert state.function_count == 0
     assert not state.export_eligible
     assert not export.export_button.isEnabled()
-    assert "Enable the approved TC1 functions" in state.export_configuration_blockers[0]
+    assert "Enable the approved TC2 functions" in state.export_configuration_blockers[0]
     assert window.status_message.text() == "Export blocked · current setup changed"
 
     libraries._set_all_functions(True)

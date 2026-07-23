@@ -53,7 +53,7 @@ def test_client_health_finds_exact_local_model() -> None:
         calls.append((method, url))
         if url.endswith("/api/version"):
             return {"version": "0.31.2"}
-        return {"models": [{"name": "qwen3:14b"}, {"name": "nomic-embed-text:latest"}]}
+        return {"models": [{"name": "qwen3:4b"}, {"name": "nomic-embed-text:latest"}]}
 
     result = OllamaClient(transport=transport).health()
 
@@ -89,7 +89,7 @@ def test_client_parses_strict_structured_tc1_result() -> None:
         fixture.library_definitions,
     )
 
-    assert result.model_id == "qwen3:14b"
+    assert result.model_id == "qwen3:4b"
     assert result.input_row_count == 2
     assert result.step_count == 1
     assert result.proposed_steps[0].function == "xILRead"
@@ -129,7 +129,7 @@ def test_qt_model_service_updates_state_without_blocking(qtbot) -> None:
     ) -> Mapping[str, Any]:
         if url.endswith("/api/version"):
             return {"version": "0.31.2"}
-        return {"models": [{"name": "qwen3:14b"}]}
+        return {"models": [{"name": "qwen3:4b"}]}
 
     state = AppState()
     service = OllamaModelService(state, OllamaClient(transport=transport))

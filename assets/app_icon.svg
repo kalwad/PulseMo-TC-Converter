@@ -11,8 +11,8 @@
     </linearGradient>
     <linearGradient id="accent" x1="220" y1="126" x2="282" y2="386"
                     gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#72A7FF"/>
-      <stop offset="1" stop-color="#2F6FED"/>
+      <stop offset="0" stop-color="#2AA8B5"/>
+      <stop offset="1" stop-color="#0C6B7A"/>
     </linearGradient>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
       <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#020617"

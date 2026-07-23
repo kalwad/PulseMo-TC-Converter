@@ -31,6 +31,7 @@ from .components import (
     WorkflowStepButton,
     make_button,
     make_label,
+    pulsemo_logo_pixmap,
     repolish,
     themed_icon,
 )
@@ -79,7 +80,7 @@ class MainWindow(QMainWindow):
         "dashboard": "See workspace status and recommended next actions",
         "input": "Preview the sample workbook and choose source rows",
         "configuration": "Choose output details and conversion options",
-        "libraries": "Inspect approved TC1 functions and BMS variables",
+        "libraries": "Inspect approved TC2 functions and BMS variables",
         "ai_rag": "Check the local Qwen model and supporting documents",
         "conversion": "Run or cancel the non-blocking sample conversion",
         "review": "Compare proposed output and resolve sample findings",
@@ -142,7 +143,7 @@ class MainWindow(QMainWindow):
         self._sidebar_auto_collapsed = False
         self.pages: dict[str, QWidget] = {}
 
-        self.setWindowTitle("HIL Test Case Converter")
+        self.setWindowTitle("Conversion Studio")
         self.setObjectName("mainWindow")
         self.setMinimumSize(1180, 700)
         self.resize(1440, 900)
@@ -191,36 +192,58 @@ class MainWindow(QMainWindow):
         sidebar.setMaximumWidth(self._sidebar_expanded_width)
         layout = QVBoxLayout(sidebar)
         layout.setContentsMargins(12, 16, 12, 14)
-        layout.setSpacing(4)
+        layout.setSpacing(3)
 
-        brand_row = QHBoxLayout()
-        brand_row.setSpacing(10)
-        self.brand_mark = make_label("HIL", "logo")
-        self.brand_mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # Brand block: expanded = logo | copy | chevron; collapsed = logo above chevron.
+        self.brand_block = QWidget()
+        self.brand_block.setObjectName("brandBlock")
+        self.brand_block.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.brand_block.setAutoFillBackground(False)
+        self.brand_block_layout = QVBoxLayout(self.brand_block)
+        self.brand_block_layout.setContentsMargins(0, 0, 0, 0)
+        self.brand_block_layout.setSpacing(8)
+
+        self.brand_top = QHBoxLayout()
+        self.brand_top.setContentsMargins(0, 0, 0, 0)
+        self.brand_top.setSpacing(10)
+        self.brand_mark = QLabel()
+        self.brand_mark.setProperty("role", "logo")
         self.brand_mark.setFixedSize(40, 40)
-        self.brand_mark.setAccessibleName("HIL Test Case Converter")
-        brand_row.addWidget(self.brand_mark)
+        self.brand_mark.setPixmap(pulsemo_logo_pixmap(40))
+        self.brand_mark.setScaledContents(False)
+        self.brand_mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.brand_mark.setAccessibleName("Pulsemo Conversion Studio")
 
         self.brand_copy = QWidget()
         self.brand_copy.setObjectName("sidebarBrandCopy")
         brand_copy_layout = QVBoxLayout(self.brand_copy)
         brand_copy_layout.setContentsMargins(0, 0, 0, 0)
         brand_copy_layout.setSpacing(1)
-        brand_copy_layout.addWidget(make_label("HIL Converter", "sidebarBrand"))
-        brand_row.addWidget(self.brand_copy, 1)
+        brand_copy_layout.addWidget(make_label("Conversion Studio", "sidebarBrand"))
+        brand_copy_layout.addWidget(make_label("PULSEMO", "sidebarCaption"))
 
         self.collapse_button = QPushButton()
         self.collapse_button.setProperty("role", "sidebarControl")
         self.collapse_button.setIcon(themed_icon("fa6s.chevron-left", "#8FA1B7"))
         self.collapse_button.setIconSize(QSize(14, 14))
-        self.collapse_button.setFixedSize(32, 32)
+        self.collapse_button.setFixedSize(28, 28)
         self.collapse_button.setToolTip("Collapse navigation")
         self.collapse_button.setAccessibleName("Collapse navigation")
         self.collapse_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.collapse_button.clicked.connect(self.toggle_sidebar)
-        brand_row.addWidget(self.collapse_button)
-        layout.addLayout(brand_row)
-        layout.addSpacing(15)
+
+        self.brand_top.addWidget(self.brand_mark)
+        self.brand_top.addWidget(self.brand_copy, 1)
+        self.brand_top.addWidget(self.collapse_button)
+        self.brand_block_layout.addLayout(self.brand_top)
+
+        self.brand_collapse_row = QHBoxLayout()
+        self.brand_collapse_row.setContentsMargins(0, 0, 0, 0)
+        self.brand_collapse_row.setSpacing(0)
+        self.brand_block_layout.addLayout(self.brand_collapse_row)
+
+        layout.addWidget(self.brand_block)
+        layout.addSpacing(12)
 
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
@@ -313,7 +336,7 @@ class MainWindow(QMainWindow):
 
         context = QVBoxLayout()
         context.setSpacing(0)
-        self.workspace_label = make_label("BMS Validation Workspace", "headerTitle")
+        self.workspace_label = make_label("Conversion Studio", "headerTitle")
         self.workspace_label.setAccessibleDescription(self.ROUTE_CONTEXT["dashboard"])
         self.breadcrumb_label = make_label(
             self.ROUTE_CONTEXT["dashboard"],
@@ -431,22 +454,26 @@ class MainWindow(QMainWindow):
     def _build_status_bar(self) -> QFrame:
         status = QFrame()
         status.setObjectName("globalStatusBar")
-        status.setFixedHeight(32)
+        status.setFixedHeight(34)
         layout = QHBoxLayout(status)
         layout.setContentsMargins(16, 0, 18, 0)
         layout.setSpacing(8)
+        layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
 
         self.status_dot = QLabel("●")
         self.status_dot.setProperty("status", "success")
-        layout.addWidget(self.status_dot)
-        self.status_message = make_label("Demo workspace ready", "statusText")
-        layout.addWidget(self.status_message)
+        layout.addWidget(self.status_dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.status_message = make_label("Workspace ready", "statusText")
+        self.status_message.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self.status_message, 0, Qt.AlignmentFlag.AlignVCenter)
         self.status_mode = make_label("SAMPLE DATA · LOCAL UI", "statusMode")
-        layout.addWidget(self.status_mode)
+        layout.addWidget(self.status_mode, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addStretch(1)
         self.status_counts = make_label("126 rows selected", "statusText")
-        self.status_counts.setAlignment(Qt.AlignmentFlag.AlignRight)
-        layout.addWidget(self.status_counts)
+        self.status_counts.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        layout.addWidget(self.status_counts, 0, Qt.AlignmentFlag.AlignVCenter)
         return status
 
     def _create_pages(self) -> None:
@@ -519,6 +546,18 @@ class MainWindow(QMainWindow):
         normalized = self.ROUTE_ALIASES.get(normalized, normalized)
         if normalized not in self.pages:
             return False
+        # Lock Review/Export until a real conversion has completed (BMS mode).
+        if normalized in {"review", "export"}:
+            mode = getattr(self.state, "workspace_mode", "demo")
+            completed = bool(getattr(self.state, "conversion_completed", True))
+            if mode == "bms" and not completed:
+                toast = getattr(self.state, "toast_requested", None)
+                if toast is not None:
+                    toast.emit(
+                        "Conversion required",
+                        "Finish Convert with live Qwen before opening Review or Export.",
+                    )
+                return False
         self._current_route = normalized
         self.stack.setCurrentWidget(self.pages[normalized])
         self._nav_buttons[normalized].setChecked(True)
@@ -590,6 +629,7 @@ class MainWindow(QMainWindow):
             if self._sidebar_collapsed
             else ""
         )
+        self._layout_brand_for_sidebar_state()
         self.collapse_button.setIcon(
             themed_icon(
                 "fa6s.chevron-right" if self._sidebar_collapsed else "fa6s.chevron-left",
@@ -608,10 +648,35 @@ class MainWindow(QMainWindow):
         if persist:
             self.settings.setValue("window/sidebar_collapsed", self._sidebar_collapsed)
 
+    def _clear_layout(self, layout: QHBoxLayout) -> None:
+        while layout.count():
+            layout.takeAt(0)
+
+    def _layout_brand_for_sidebar_state(self) -> None:
+        """Keep logo and chevron from overlapping when the rail is collapsed."""
+
+        self._clear_layout(self.brand_top)
+        self._clear_layout(self.brand_collapse_row)
+        collapsed = self._sidebar_collapsed
+        mark_size = 36 if collapsed else 40
+        self.brand_mark.setFixedSize(mark_size, mark_size)
+        self.brand_mark.setPixmap(pulsemo_logo_pixmap(mark_size))
+        if collapsed:
+            self.brand_top.addStretch(1)
+            self.brand_top.addWidget(self.brand_mark)
+            self.brand_top.addStretch(1)
+            self.brand_collapse_row.addStretch(1)
+            self.brand_collapse_row.addWidget(self.collapse_button)
+            self.brand_collapse_row.addStretch(1)
+        else:
+            self.brand_top.addWidget(self.brand_mark)
+            self.brand_top.addWidget(self.brand_copy, 1)
+            self.brand_top.addWidget(self.collapse_button)
+
     def _refresh_global_state(self, *_args: Any) -> None:
         stage = getattr(self.state, "workflow_stage", "Ready")
         stage_text = str(getattr(stage, "value", stage))
-        model = getattr(self.state, "model_name", "Qwen3 14B Q4_K_M")
+        model = getattr(self.state, "model_name", "Qwen3 4B")
         model_status = getattr(self.state, "model_status", "Ready")
         model_status_text = str(getattr(model_status, "value", model_status))
         model_key = model_status_text.lower()
@@ -649,12 +714,27 @@ class MainWindow(QMainWindow):
             self.status_message.setText("Export blocked · current setup changed")
         else:
             self.status_dot.setProperty("status", "success")
-            self.status_message.setText("Ready for simulated export")
+            if getattr(self.state, "workspace_mode", "demo") == "bms":
+                self.status_message.setText("Ready to export TC2 workbook")
+            else:
+                self.status_message.setText("Ready for simulated export")
         repolish(self.status_dot)
 
-        self.status_counts.setText(
-            f"{getattr(self.state, 'selected_row_count', 126)} rows selected"
-        )
+        selected = int(getattr(self.state, "selected_row_count", 0))
+        if getattr(self.state, "workspace_mode", "demo") == "bms":
+            self.status_counts.setText(f"{selected} cases selected")
+            self.status_mode.setText("BMS · LOCAL QWEN")
+            self.mode_badge.set_status("success", "BMS MODE")
+            self.mode_badge.setAccessibleDescription(
+                "Live BMS workspace converting selected cases with local Qwen."
+            )
+        else:
+            self.status_counts.setText(f"{selected} rows selected")
+            self.status_mode.setText("SAMPLE DATA · LOCAL UI")
+            self.mode_badge.set_status("warning", "DEMO MODE")
+            self.mode_badge.setAccessibleDescription(
+                "Demonstration workspace using prepared sample data."
+            )
         self._refresh_workflow_guide()
 
     def _refresh_workflow_guide(self) -> None:
@@ -668,10 +748,10 @@ class MainWindow(QMainWindow):
             or int(getattr(self.state, "review_issue_count", 0))
             or tuple(getattr(self.state, "export_configuration_blockers", ()))
         )
+        mode = getattr(self.state, "workspace_mode", "demo")
+        conversion_done = bool(getattr(self.state, "conversion_completed", mode != "bms"))
+        conversion_complete = conversion_done or stage_text == "complete"
 
-        conversion_complete = (
-            stage_text == "complete" or export_succeeded or export_eligible
-        )
         states = {
             "input": "complete",
             "configuration": "complete",
@@ -682,9 +762,17 @@ class MainWindow(QMainWindow):
                 if conversion_complete
                 else "ready"
             ),
-            "review": "attention" if blocking else "complete",
+            "review": (
+                "locked"
+                if not conversion_done
+                else "attention"
+                if blocking
+                else "complete"
+            ),
             "export": (
-                "complete"
+                "locked"
+                if not conversion_done
+                else "complete"
                 if export_succeeded
                 else "ready"
                 if export_eligible
@@ -712,10 +800,16 @@ class MainWindow(QMainWindow):
         self.toast.show_message(combined, level)
 
     def _theme_changed(self, mode: str, _accent: str) -> None:
-        self.mode_badge.setText("DEMO MODE")
-        self.mode_badge.setAccessibleDescription(
-            f"Demonstration workspace using the {mode} appearance setting."
-        )
+        if getattr(self.state, "workspace_mode", "demo") == "bms":
+            self.mode_badge.set_status("success", "BMS MODE")
+            self.mode_badge.setAccessibleDescription(
+                f"Live BMS workspace · {mode} appearance."
+            )
+        else:
+            self.mode_badge.set_status("warning", "DEMO MODE")
+            self.mode_badge.setAccessibleDescription(
+                f"Demonstration workspace using the {mode} appearance setting."
+            )
 
     def _update_responsive_mode(self, width: int, height: int | None = None) -> None:
         compact = width < 1350

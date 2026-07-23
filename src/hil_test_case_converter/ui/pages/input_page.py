@@ -82,25 +82,36 @@ class _DemoDropZone(QFrame):
         self.icon = QLabel("✓")
         self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.icon.setProperty("role", "dropIcon")
-        title = QLabel("Prepared sample workbook is ready")
-        title.setProperty("role", "sectionTitle")
+        self.title = QLabel("Prepared sample workbook is ready")
+        self.title.setProperty("role", "sectionTitle")
         self.detail = QLabel(
-            "Customer_BMS_Validation.xlsx · Test Cases · 126 synthetic rows"
+            "Demo_TestCases.xlsx · Test Cases sheet · 126 populated rows"
         )
         self.detail.setWordWrap(True)
         self.detail.setProperty("role", "muted")
         self.detail.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        title.setToolTip(self.detail.text())
-        title.setAccessibleDescription(self.detail.text())
+        self.title.setToolTip(self.detail.text())
+        self.title.setAccessibleDescription(self.detail.text())
         self.detail.hide()
-        browse = QPushButton("Why sample data?")
-        browse.setProperty("role", "secondary")
-        browse.setProperty("compact", True)
-        browse.setAccessibleName("Explain sample workbook and file browsing")
-        browse.clicked.connect(self.activated.emit)
+        self.browse = QPushButton("Why sample data?")
+        self.browse.setProperty("role", "secondary")
+        self.browse.setProperty("compact", True)
+        self.browse.setAccessibleName("Explain sample workbook and file browsing")
+        self.browse.clicked.connect(self.activated.emit)
         layout.addWidget(self.icon)
-        layout.addWidget(title, 1)
-        layout.addWidget(browse, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.title, 1)
+        layout.addWidget(self.browse, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def set_workspace_copy(self, *, gold: bool, detail: str) -> None:
+        self.title.setText(
+            "BMS workbook loaded"
+            if gold
+            else "Prepared sample workbook is ready"
+        )
+        self.browse.setText("Workbook details" if gold else "Why sample data?")
+        self.detail.setText(detail)
+        self.title.setToolTip(detail)
+        self.title.setAccessibleDescription(detail)
 
     def set_compact(self, compact: bool) -> None:
         self.icon.setVisible(not compact)
@@ -245,7 +256,7 @@ class InputPage(QWidget):
         canvas.setProperty("role", "pageCanvas")
         scroll.setWidget(canvas)
         layout = QVBoxLayout(canvas)
-        layout.setContentsMargins(24, 22, 24, 24)
+        layout.setContentsMargins(28, 24, 28, 28)
         layout.setSpacing(18)
 
         layout.addLayout(self._heading())
@@ -259,6 +270,9 @@ class InputPage(QWidget):
         reset_signal = getattr(self.state, "reset_completed", None)
         if reset_signal is not None:
             reset_signal.connect(self._reset_controls)
+        source_signal = getattr(self.state, "source_rows_changed", None)
+        if source_signal is not None:
+            source_signal.connect(self._refresh_from_state)
         self._refresh_from_state()
         self._update_responsive_state()
         self._range_mode_changed(self.range_radio.isChecked())
@@ -569,12 +583,15 @@ class InputPage(QWidget):
             self.source_model.appendRow(items)
 
     def _browse_demo(self) -> None:
-        _toast(
-            self.state,
-            "Real file import will be connected after the supported customer input formats are "
-            "defined. This demo keeps the prepared sample loaded.",
-            "info",
+        workbook = getattr(self.state, "workbook_name", "BMS_Test_Procedures_LB_6B_CR7.xlsx")
+        accuracy = getattr(self.state, "accuracy_percent", None)
+        message = (
+            f"Loaded real customer input: {workbook}. "
+            "Default selection: Impact Response cases TC_ImpactResponse_001–010 for live Qwen → TC2."
         )
+        if accuracy is not None:
+            message += f" Measured accuracy vs TC2.xlsx: {float(accuracy):.2f}%."
+        _toast(self.state, message, "info")
 
     def _filter_preview(self, text: str) -> None:
         self.proxy.setFilterFixedString(text)
@@ -597,6 +614,67 @@ class InputPage(QWidget):
             self.end_spin,
         ):
             widget.setVisible(enabled)
+
+    def _sync_row_controls(self, *, reset_range: bool = False) -> None:
+        rows = list(getattr(self.state, "source_rows", []))
+        count = len(rows)
+        if not rows:
+            return
+        numbers = [int(getattr(row, "row_number", index + 1)) for index, row in enumerate(rows)]
+        low, high = min(numbers), max(numbers)
+        self.start_spin.setRange(low, high)
+        self.end_spin.setRange(low, high)
+        if reset_range:
+            self.start_spin.setValue(low)
+            self.end_spin.setValue(high)
+        else:
+            self.start_spin.setValue(min(max(self.start_spin.value(), low), high))
+            self.end_spin.setValue(min(max(self.end_spin.value(), low), high))
+        gold_mode = getattr(self.state, "workspace_mode", "demo") == "gold"
+        workbook = str(getattr(self.state, "workbook_name", "workbook"))
+        worksheet = str(getattr(self.state, "worksheet_name", "sheet"))
+        if gold_mode:
+            detail = f"{workbook} · {worksheet} · {count} BMS cases"
+            self.preview_detail.setText(
+                f"Read-only preview · {count} BMS cases from {workbook}"
+            )
+        else:
+            detail = f"{workbook} · {worksheet} · {count} populated rows"
+            self.preview_detail.setText(
+                f"Read-only preview · {count} populated rows from {workbook}"
+            )
+        self.sample_drop.set_workspace_copy(gold=gold_mode, detail=detail)
+        accuracy = getattr(self.state, "accuracy_percent", None)
+        if "File" in getattr(self, "meta_labels", {}):
+            self.meta_labels["File"].setText(workbook)
+            if "Selected sheet" in self.meta_labels:
+                self.meta_labels["Selected sheet"].setText(worksheet)
+            if "Populated rows" in self.meta_labels:
+                self.meta_labels["Populated rows"].setText(
+                    f"{count} gold-mapped cases" if gold_mode else f"{count} populated rows"
+                )
+            if "Structure" in self.meta_labels and gold_mode and accuracy is not None:
+                self.meta_labels["Structure"].setText(
+                    f"Accuracy vs TC2.xlsx · {float(accuracy):.2f}%"
+                )
+
+    def _refresh_from_state(self, *_: Any) -> None:
+        rows = getattr(self.state, "source_rows", None)
+        if rows:
+            self._populate_rows(list(rows))
+            # Keep the operator's range/highlight selection; only refresh bounds + copy.
+            self._sync_row_controls(reset_range=False)
+            self._update_selection_summary()
+            self._update_preview_count()
+
+    def _reset_controls(self) -> None:
+        self.all_rows_radio.setChecked(True)
+        self._populate_rows(list(getattr(self.state, "source_rows", [])))
+        self._sync_row_controls(reset_range=True)
+        self.search.clear()
+        self._update_preview_count()
+        self.table.clearSelection()
+        self.table.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self._update_selection_summary()
 
     def _preview_mode_changed(self, enabled: bool) -> None:
@@ -700,22 +778,3 @@ class InputPage(QWidget):
         navigation = getattr(self.state, "navigation_requested", None)
         if navigation is not None and hasattr(navigation, "emit"):
             navigation.emit("configuration")
-
-    def _refresh_from_state(self, *_: Any) -> None:
-        rows = getattr(self.state, "source_rows", None)
-        if rows:
-            self.preview_detail.setText(
-                f"Read-only preview · all {len(rows)} prepared sample rows"
-            )
-            self._update_preview_count()
-
-    def _reset_controls(self) -> None:
-        self.all_rows_radio.setChecked(True)
-        self.start_spin.setValue(8)
-        self.end_spin.setValue(133)
-        self._populate_rows(list(getattr(self.state, "source_rows", [])))
-        self.search.clear()
-        self._update_preview_count()
-        self.table.clearSelection()
-        self.table.sortByColumn(0, Qt.SortOrder.AscendingOrder)
-        self._update_selection_summary()

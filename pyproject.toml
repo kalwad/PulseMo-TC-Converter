@@ -11,9 +11,11 @@ requires-python = ">=3.11,<3.12"
 dependencies = [
     "PySide6==6.11.1",
     "pyqtdarktheme==2.1.0",
-  "darkdetect==0.7.1",
+    "darkdetect==0.7.1",
     "qextrawidgets==0.2.13",
     "qtawesome==1.4.1",
+    "openpyxl>=3.1,<4",
+    "PyYAML>=6,<7",
 ]
 
 [project.optional-dependencies]
@@ -38,10 +40,19 @@ include-package-data = true
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+hil_test_case_converter = [
+    "domains/**/*.yaml",
+    "domains/**/*.yml",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
 qt_api = "pyside6"
+markers = [
+    "ollama: optional live tests that require a local Ollama server",
+]
 
 [tool.ruff]
 target-version = "py311"

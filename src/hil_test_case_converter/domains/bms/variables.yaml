@@ -1,0 +1,49 @@
+canonical_variables:
+  - VCUPowerSupply
+  - IgnitionStatus
+  - CrashDetection
+  - HVIL
+  - LOI
+  - PackVoltage
+  - BusVoltage
+  - ContactorStatus
+
+aliases:
+  VCUPowerSupply:
+    - KL30
+    - DC Power Supply
+    - Power Supply
+    - Power Key
+    - VCU power supply
+  IgnitionStatus:
+    - KL15
+    - CmdIgnSts
+    - CmdIgnStat
+    - Ignition
+    - Ignition Status
+    - RUN
+  CrashDetection:
+    - Crash
+    - IMPACT
+    - Impact Open
+    - Impact_Open
+    - ORC
+    - Crash_Event_Type
+  HVIL:
+    - High Voltage Interlock
+    - HV interlock
+  LOI:
+    - Loss of Isolation
+    - Isolation
+  PackVoltage:
+    - Pack Voltage
+    - HVBat
+    - Cell Voltage
+  BusVoltage:
+    - Bus Voltage
+    - HV bus
+  ContactorStatus:
+    - Contactor
+    - BPCM_HV_Trac_Main_Contac_Sts
+    - Contactors
+    - Close contactor

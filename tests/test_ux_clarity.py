@@ -21,7 +21,7 @@ def test_plain_language_and_demo_boundaries_are_visible_on_key_pages(
         "input": "Prepared sample workbook is ready",
         "configuration": "Ready to continue?",
         "ai_rag": "AI & Knowledge",
-        "review": "Mapping confidence · not accuracy",
+        "review": "Company-standard check",
         "export": "TC1 template",
         "settings": "Appearance",
     }

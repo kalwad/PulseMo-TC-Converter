@@ -9,4 +9,7 @@ dist/
 *.egg-info/
 screenshots/
 ui_qa/
+artifacts/runs/
+artifacts/accuracy/
+!artifacts/.gitkeep
 

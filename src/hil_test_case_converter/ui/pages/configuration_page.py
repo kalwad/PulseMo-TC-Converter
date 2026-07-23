@@ -50,20 +50,22 @@ class _SummaryRow(QWidget):
     def __init__(self, caption: str, value: str, status: str = "success") -> None:
         super().__init__()
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 6, 0, 6)
+        layout.setContentsMargins(0, 8, 0, 8)
         layout.setSpacing(12)
+        layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         label = QLabel(caption)
         label.setProperty("role", "muted")
+        label.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
         self.value_label = QLabel(value)
         self.value_label.setProperty("role", "bodyStrong")
         self.value_label.setProperty("status", status)
         self.value_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
-        self.value_label.setWordWrap(True)
-        layout.addWidget(label)
+        self.value_label.setWordWrap(False)
+        layout.addWidget(label, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addStretch(1)
-        layout.addWidget(self.value_label)
+        layout.addWidget(self.value_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def set_value(self, value: str, status: str) -> None:
         self.value_label.setText(value)
@@ -168,7 +170,7 @@ class ConfigurationPage(QWidget):
     def _build_output_card(self) -> QFrame:
         card, layout = self._card(
             "Output details",
-            "These values appear in the TC1 preview. The demo does not create a file.",
+            "These values label the TC2 workbook package after live conversion.",
         )
         form = QFormLayout()
         form.setHorizontalSpacing(16)
@@ -185,9 +187,9 @@ class ConfigurationPage(QWidget):
         self.domain.setAccessibleName("Engineering domain")
 
         self.template = QComboBox()
-        self.template.addItem("TC1 · Standardized workbook")
+        self.template.addItem("TC2 · Company standardized workbook")
         self.template.setAccessibleName("Output template")
-        self.template.setToolTip("TC1.xlsx is the only approved demo output template")
+        self.template.setToolTip("TC2.xlsx is the company output format")
 
         self.report_name = QLineEdit(
             str(getattr(self.state, "report_name", "BMS Customer Validation"))
@@ -233,8 +235,8 @@ class ConfigurationPage(QWidget):
         self.summary_rows: dict[str, _SummaryRow] = {}
         for key, caption, value in (
             ("input", "Input", "126 rows"),
-            ("output", "Output", "TC1"),
-            ("services", "Demo services", "Ready"),
+            ("output", "Output", "TC2"),
+            ("services", "Local Qwen", "Ready"),
         ):
             line = _SummaryRow(caption, value)
             self.summary_rows[key] = line
@@ -287,7 +289,7 @@ class ConfigurationPage(QWidget):
             ("Standardize engineering units", True),
             ("Suggest corrections for review", True),
             ("Prevent export while critical issues remain", True),
-            ("Fill unused TC1 rows through step 100", False),
+            ("Fill unused TC2 step columns with empty", True),
         )
         for label, checked in options:
             check = QCheckBox(label)
@@ -324,6 +326,7 @@ class ConfigurationPage(QWidget):
                 getattr(self.state, "model_status", ""),
             )
         ).lower()
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         model_ready = status in {"ready", "running"}
         documents = list(getattr(self.state, "documents", []))
         failed = sum(
@@ -331,7 +334,11 @@ class ConfigurationPage(QWidget):
             == "failed"
             for item in documents
         )
-        return model_ready, max(0, len(documents) - failed), failed
+        usable = max(0, len(documents) - failed)
+        if bms_mode:
+            # Live Convert does not require reference docs.
+            usable = max(usable, 1)
+        return model_ready, usable, failed
 
     def _update_summary(self, *_: Any) -> None:
         if not hasattr(self, "summary_rows"):
@@ -340,23 +347,25 @@ class ConfigurationPage(QWidget):
         count = len(selected)
         first = min(selected, default=0)
         last = max(selected, default=0)
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         input_text = (
-            f"{count} rows · Excel {first}–{last}" if count else "No rows selected"
+            f"{count} cases · Excel {first}–{last}" if count else "No cases selected"
         )
         self.input_summary.setText(
-            f"{getattr(self.state, 'workbook_name', 'Customer_BMS_Validation.xlsx')}"
+            f"{getattr(self.state, 'workbook_name', 'BMS workbook')}"
             f"  •  {input_text}"
         )
         self.summary_rows["input"].set_value(
-            f"{count} rows selected" if count else "Select rows on Input",
+            f"{count} cases selected" if count else "Select cases on Input",
             "success" if count else "danger",
         )
 
         names_valid = bool(self.report_name.text().strip()) and bool(
             self.log_name.text().strip()
         )
+        template = str(getattr(self.state, "output_template", "TC2.xlsx"))
         self.summary_rows["output"].set_value(
-            "TC1 · named" if names_valid else "Add required names",
+            f"{template} · named" if names_valid else "Add required names",
             "success" if names_valid else "danger",
         )
 
@@ -367,28 +376,24 @@ class ConfigurationPage(QWidget):
             function_count > 0
             and variable_count > 0
             and model_ready
-            and usable_documents > 0
+            and (usable_documents > 0 or bms_mode)
         )
         self.summary_rows["services"].set_value(
-            "Ready" if services_valid else "Needs attention",
+            "Qwen ready" if services_valid else "Needs attention",
             "success" if services_valid else "danger",
         )
 
         valid = count > 0 and names_valid and services_valid
         if valid:
-            message = (
-                "Ready for the sample conversion."
-                if not failed_documents
-                else "Ready. One unavailable reference will be skipped."
-            )
+            message = "Ready for live Qwen conversion."
         elif not count:
-            message = "Choose at least one row on the Input screen."
+            message = "Choose at least one BMS case on the Input screen."
         elif not names_valid:
             message = "Enter a report title and run log name."
         elif not function_count or not variable_count:
             message = "Enable an approved action and signal group in Libraries."
         elif not model_ready:
-            message = "Start the demo mapping assistant on AI & Knowledge."
+            message = "Start local Qwen on AI & Knowledge."
         else:
             message = "At least one usable reference document is required."
 
@@ -431,7 +436,7 @@ class ConfigurationPage(QWidget):
         if callable(setter):
             setter(
                 domain_profile=self.domain.currentText(),
-                output_template="TC1.xlsx",
+                output_template="TC2.xlsx",
                 report_name=self.report_name.text().strip(),
                 log_name=self.log_name.text().strip(),
                 mdf_format=self.mdf_format.currentText(),
@@ -439,7 +444,7 @@ class ConfigurationPage(QWidget):
             )
         else:
             self.state.domain_profile = self.domain.currentText()
-            self.state.output_template = "TC1.xlsx"
+            self.state.output_template = "TC2.xlsx"
             self.state.report_name = self.report_name.text().strip()
             self.state.log_name = self.log_name.text().strip()
             self.state.mdf_format = self.mdf_format.currentText()

@@ -84,12 +84,66 @@ def themed_icon(name: str, color: str = "#8FA1B7", active: str | None = None) ->
         return QIcon()
 
 
-def build_app_icon(size: int = 128) -> QIcon:
+def _asset_candidates(*relative_parts: str) -> list[Path]:
     module_path = Path(__file__).resolve()
-    candidates = [Path(sys.argv[0]).resolve().parent / "assets" / "app_icon.svg"]
+    roots = []
     if len(module_path.parents) > 3:
-        candidates.insert(0, module_path.parents[3] / "assets" / "app_icon.svg")
-    for candidate in candidates:
+        roots.append(module_path.parents[3])
+    roots.append(Path(sys.argv[0]).resolve().parent)
+    roots.append(Path.cwd())
+    return [root.joinpath(*relative_parts) for root in roots]
+
+
+def pulsemo_logo_path() -> Path | None:
+    for candidate in _asset_candidates("assets", "pulsemo_logo.png"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def pulsemo_logo_pixmap(size: int = 40, *, radius: float | None = None) -> QPixmap:
+    """Return the Pulsemo mark scaled and clipped to professional rounded corners."""
+
+    path = pulsemo_logo_path()
+    if path is None:
+        return QPixmap()
+    source = QPixmap(str(path))
+    if source.isNull():
+        return QPixmap()
+    scaled = source.scaled(
+        size,
+        size,
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    # Center-crop if aspect left extra pixels after KeepAspectRatioByExpanding.
+    if scaled.width() != size or scaled.height() != size:
+        x = max(0, (scaled.width() - size) // 2)
+        y = max(0, (scaled.height() - size) // 2)
+        scaled = scaled.copy(x, y, size, size)
+
+    corner = float(size * 0.22 if radius is None else radius)
+    rounded = QPixmap(size, size)
+    rounded.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(rounded)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    clip = QPainterPath()
+    clip.addRoundedRect(0.5, 0.5, size - 1.0, size - 1.0, corner, corner)
+    # Match the rail so the mark never sits in a mismatched grey tile.
+    painter.fillPath(clip, QColor("#070809"))
+    painter.setClipPath(clip)
+    painter.drawPixmap(0, 0, scaled)
+    painter.end()
+    return rounded
+
+
+def build_app_icon(size: int = 128) -> QIcon:
+    logo = pulsemo_logo_pixmap(size)
+    if not logo.isNull():
+        return QIcon(logo)
+
+    for candidate in _asset_candidates("assets", "app_icon.svg"):
         if candidate.is_file():
             icon = QIcon(str(candidate))
             if not icon.isNull():
@@ -99,28 +153,15 @@ def build_app_icon(size: int = 128) -> QIcon:
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
     outer = QPainterPath()
     outer.addRoundedRect(QRect(4, 4, size - 8, size - 8), size * 0.23, size * 0.23)
-    painter.fillPath(outer, QColor("#2F6FED"))
-
-    inner = QPainterPath()
-    margin = int(size * 0.18)
-    inner.addRoundedRect(
-        QRect(margin, margin, size - margin * 2, size - margin * 2),
-        size * 0.13,
-        size * 0.13,
-    )
-    painter.setPen(QPen(QColor(255, 255, 255, 55), max(1, size // 32)))
-    painter.drawPath(inner)
-
-    painter.setPen(QColor("white"))
-    font = QFont("Segoe UI")
-    font.setPixelSize(int(size * 0.29))
+    painter.fillPath(outer, QColor("#000000"))
+    painter.setPen(QColor("#00D6D8"))
+    font = QFont("IBM Plex Sans")
+    font.setPixelSize(int(size * 0.22))
     font.setWeight(QFont.Weight.Bold)
     painter.setFont(font)
-    painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, "HIL")
-
+    painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, "P")
     painter.end()
     return QIcon(pixmap)
 
@@ -156,11 +197,11 @@ class WorkflowStepButton(QPushButton):
 
     STATE_ICONS = {
         "complete": ("fa6s.check", "#22C55E"),
-        "current": ("fa6s.spinner", "#2F6FED"),
-        "attention": ("fa6s.triangle-exclamation", "#F59E0B"),
-        "ready": ("fa6s.arrow-right", "#2F6FED"),
-        "locked": ("fa6s.lock", "#718096"),
-        "idle": ("fa6s.circle", "#718096"),
+        "current": ("fa6s.spinner", "#00D6D8"),
+        "attention": ("fa6s.triangle-exclamation", "#B7791F"),
+        "ready": ("fa6s.arrow-right", "#00D6D8"),
+        "locked": ("fa6s.lock", "#6E7C8E"),
+        "idle": ("fa6s.circle", "#6E7C8E"),
     }
 
     def __init__(
@@ -238,11 +279,11 @@ class PageHeader(QWidget):
     ) -> None:
         super().__init__(parent)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
+        layout.setContentsMargins(0, 0, 0, 6)
+        layout.setSpacing(18)
 
         title_row = QHBoxLayout()
-        title_row.setSpacing(10)
+        title_row.setSpacing(12)
         title_label = make_label(title, "pageTitle")
         title_label.setAccessibleDescription(subtitle)
         title_label.setToolTip(subtitle)
@@ -289,10 +330,10 @@ class MetricCard(Card):
         *,
         detail: str = "",
         icon_name: str = "fa6s.chart-simple",
-        accent: str = "#2F6FED",
+        accent: str = "#00D6D8",
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(role="metric", margins=(15, 14, 15, 14), spacing=6, parent=parent)
+        super().__init__(role="metric", margins=(16, 15, 16, 15), spacing=8, parent=parent)
         top = QHBoxLayout()
         top.setSpacing(8)
         icon = QLabel()
@@ -330,8 +371,8 @@ class ScrollPage(QWidget):
         self.content = QWidget()
         self.content.setProperty("role", "page")
         self.content_layout = QVBoxLayout(self.content)
-        self.content_layout.setContentsMargins(24, 22, 24, 24)
-        self.content_layout.setSpacing(16)
+        self.content_layout.setContentsMargins(28, 24, 28, 28)
+        self.content_layout.setSpacing(18)
         self.scroll.setWidget(self.content)
         outer.addWidget(self.scroll)
 
@@ -528,8 +569,13 @@ class ToastOverlay(QFrame):
         parent = self.parentWidget()
         if parent is None:
             return
-        margin = 22
-        self.move(parent.width() - self.width() - margin, 76)
+        # Bottom-right, above the status bar — keeps page-header actions
+        # (Start conversion / Cancel run) clickable and unobscured.
+        margin_x = 22
+        margin_bottom = 52
+        x = max(margin_x, parent.width() - self.width() - margin_x)
+        y = max(margin_x, parent.height() - self.height() - margin_bottom)
+        self.move(x, y)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:

@@ -87,7 +87,7 @@ class OllamaClient:
     """Small synchronous Ollama REST client intended to run in a worker thread."""
 
     DEFAULT_ENDPOINT = "http://127.0.0.1:11434"
-    DEFAULT_MODEL_ID = "qwen3:14b"
+    DEFAULT_MODEL_ID = "qwen3:4b"
     MAX_SAMPLE_ROWS = 8
 
     def __init__(
@@ -452,6 +452,8 @@ class OllamaModelService(QObject):
     busy_changed = Signal(bool)
 
     DISPLAY_NAMES = {
+        "qwen3:4b": "Qwen3 4B",
+        "qwen3:8b": "Qwen3 8B",
         "qwen3:14b": "Qwen3 14B Q4_K_M",
         "qwen3.6:27b": "Qwen3.6 27B",
     }

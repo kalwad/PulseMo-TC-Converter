@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPushButton,
     QSpinBox,
@@ -90,10 +91,10 @@ class SettingsPage(ScrollPage):
         accent_layout.setSpacing(8)
         self.accent_buttons: list[QPushButton] = []
         for name, color in [
-            ("Engineering blue", "#2F6FED"),
-            ("Signal cyan", "#0891B2"),
-            ("Bench teal", "#0F8A7A"),
-            ("Indigo", "#5B5BD6"),
+            ("Pulsemo cyan", "#00D6D8"),
+            ("Electric blue", "#1E7BFF"),
+            ("Deep navy", "#00264C"),
+            ("Graphite", "#1A1F27"),
         ]:
             button = QPushButton()
             button.setFixedSize(28, 28)
@@ -104,10 +105,10 @@ class SettingsPage(ScrollPage):
             button.setProperty("accentColor", color)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setStyleSheet(
-                f"QPushButton {{ background-color: {color}; border-radius: 14px; "
-                "border: 2px solid rgba(255, 255, 255, 0.72); color: white; "
-                "font-weight: 800; } "
-                "QPushButton:checked { border: 3px solid white; }"
+                f"QPushButton {{ background-color: {color}; border-radius: 6px; "
+                "border: 1px solid rgba(15, 23, 42, 0.18); color: white; "
+                "font-weight: 700; } "
+                f"QPushButton:checked {{ border: 2px solid {color}; outline: 2px solid white; }}"
             )
             button.clicked.connect(lambda _checked=False, value=color: self._set_accent(value))
             self.accent_buttons.append(button)
@@ -208,10 +209,12 @@ class SettingsPage(ScrollPage):
         )
         self.endpoint.setAccessibleName("Local Ollama endpoint")
         self.model = QComboBox()
-        self.model.addItem("Qwen3 14B Q4_K_M", "qwen3:14b")
-        self.model.addItem("Qwen3.6 27B", "qwen3.6:27b")
+        self.model.addItem("Qwen3 4B (recommended · ~15–30s/case)", "qwen3:4b")
+        self.model.addItem("Qwen3 8B (higher quality · slower)", "qwen3:8b")
+        self.model.addItem("Qwen3 14B Q4_K_M (slowest small-machine option)", "qwen3:14b")
+        self.model.addItem("Qwen3.6 27B (not recommended for Convert)", "qwen3.6:27b")
         current_model = self.model.findData(
-            str(getattr(self.state, "model_id", "qwen3:14b"))
+            str(getattr(self.state, "model_id", "qwen3:4b"))
         )
         self.model.setCurrentIndex(max(0, current_model))
         self.model.setAccessibleName("Local Qwen model")
@@ -275,24 +278,29 @@ class SettingsPage(ScrollPage):
         about_layout.setSpacing(16)
         self.tabs.addTab(about, "About && licenses")
 
+        from hil_test_case_converter.ui.components import pulsemo_logo_pixmap
+
         product = Card(role="hero", horizontal=True, margins=(20, 18, 20, 18), spacing=16)
-        mark = make_label("HIL", "logo")
+        mark = QLabel()
+        mark.setProperty("role", "logo")
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mark.setFixedSize(54, 54)
+        mark.setPixmap(pulsemo_logo_pixmap(54))
         product.layout_.addWidget(mark)
         product_text = QVBoxLayout()
-        product_text.setSpacing(0)
-        product_title = make_label("HIL Test Case Converter", "title")
+        product_text.setSpacing(2)
+        product_title = make_label("Conversion Studio", "title")
         product_title.setToolTip(
-            "Interactive UI prototype · Version 0.1.0 · Python 3.11 · PySide6"
+            "Pulsemo Conversion Studio · Version 0.1.0 · Python 3.11 · PySide6"
         )
         product_title.setAccessibleDescription(
-            "Version 0.1.0. Uses sample data with optional local Qwen analysis; "
-            "no customer-file parsing or Excel export."
+            "Pulsemo Conversion Studio. Convert BMS procedures to company-standard TC2 "
+            "with local Qwen."
         )
         product_text.addWidget(product_title)
+        product_text.addWidget(make_label("by Pulsemo", "caption"))
         product.layout_.addLayout(product_text, 1)
-        product.layout_.addWidget(StatusBadge("UI PROTOTYPE · 0.1.0", "info"))
+        product.layout_.addWidget(StatusBadge("PULSEMO · 0.1.0", "info"))
         about_layout.addWidget(product)
 
         licenses = Card(margins=(18, 16, 18, 16), spacing=10)
