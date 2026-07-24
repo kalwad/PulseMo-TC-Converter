@@ -15,9 +15,6 @@ gates, application logs, sheet-scoped case selection, and JSON response salvage.
 This release does **not** include a signed Windows installer, unattended fleet
 deployment, or an accuracy SLA.
 
-> Archived notes in `UI_SPEC_REVIEW.md` and `manager_review/` refer to an older
-> prototype and are obsolete. **This README is the source of truth.**
-
 ---
 
 ## Intended use
@@ -71,11 +68,22 @@ After the one-time prerequisites below, day-to-day launch is just:
 ### Prerequisites (once per machine)
 
 1. **Python 3.11** on your PATH (`python3.11` / `py -3.11`).
-2. **[Ollama](https://ollama.com/)** installed and running, with a model pulled:
+2. **[Ollama](https://ollama.com/)** installed and running. Pull every model offered
+   in **Settings → Local AI** (you can skip ones you will not use):
 
 ```bash
 ollama pull qwen3:4b
+ollama pull qwen3:8b
+ollama pull qwen3:14b
+ollama pull qwen3.6:27b
 ```
+
+| Settings label | Ollama tag | Notes |
+|----------------|------------|--------|
+| Qwen3 4B | `qwen3:4b` | Faster · ~15–30s/case when warm |
+| Qwen3 8B | `qwen3:8b` | Balanced quality / speed |
+| Qwen3 14B Q4_K_M | `qwen3:14b` | More reliable JSON · slower |
+| Qwen3.6 27B | `qwen3.6:27b` | Available in UI · not recommended for Convert |
 
 3. The required **BMS + TC2 sample workbooks** in the project folder (not in git).
 
@@ -221,10 +229,9 @@ Only loopback endpoints are allowed (`127.0.0.1` / `localhost`).
 The model cannot be changed while Convert is running.
 
 ```bash
-ollama pull qwen3:14b
 ollama pull qwen3:4b
-# optional:
 ollama pull qwen3:8b
+ollama pull qwen3:14b
 ollama pull qwen3.6:27b
 ```
 
@@ -335,7 +342,7 @@ procedure correctness.
 
 ## Operational checklist
 
-1. Start Ollama and pull an approved model (`qwen3:4b` and/or `qwen3:14b`).
+1. Start Ollama and pull the models you will use from Settings (see Prerequisites).
 2. Launch with the BMS workbook discoverable (`HIL_DATA_DIR` or project root).
 3. Confirm the header shows **BMS MODE** (not Demo Mode).
 4. Keep selection to one case (or a small range on one Procedure sheet).
