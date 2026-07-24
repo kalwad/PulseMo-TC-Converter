@@ -17,6 +17,8 @@ ui_qa/
 workbooks/
 assets/workbooks/
 assets/templates/*.xlsx
+deliverables/
+*.zip
 
 # Generated pipeline / export / audit outputs
 artifacts/**
