@@ -9,7 +9,22 @@ dist/
 *.egg-info/
 screenshots/
 ui_qa/
+
+# Local-only customer / evaluation workbooks (never publish to GitHub).
+*.xlsx
+*.xls
+*.xlsm
+workbooks/
+assets/workbooks/
+assets/templates/*.xlsx
+
+# Generated pipeline / export / audit outputs
+artifacts/**
+!artifacts/.gitkeep
 artifacts/runs/
 artifacts/accuracy/
-!artifacts/.gitkeep
 
+# Local runtime dumps (Documents copies sometimes land in-repo during debug)
+**/conversion-*.json
+**/*_Converted.xlsx
+**/*_Converted.compliance.json

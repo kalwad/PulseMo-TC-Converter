@@ -227,8 +227,8 @@ default icon. Generate the multi-resolution ICO before a customer release.
     Copy-Item -LiteralPath (Join-Path $repoRoot "THIRD_PARTY_NOTICES.md") `
         -Destination $expectedDist -Force
 
-    # Ensure company workbooks ship next to the executable even if Nuitka data-file
-    # inclusion was skipped or renamed during packaging.
+    # Company workbooks are local-only (not in git). They must already exist on
+    # the build machine at repo root so they can ship next to the executable.
     $workbookDestination = Join-Path $expectedDist "workbooks"
     New-Item -ItemType Directory -Path $workbookDestination -Force | Out-Null
     foreach ($workbookName in @(
@@ -237,7 +237,7 @@ default icon. Generate the multi-resolution ICO before a customer release.
         )) {
         $workbookSource = Join-Path $repoRoot $workbookName
         if (-not (Test-Path -LiteralPath $workbookSource -PathType Leaf)) {
-            throw "Required workbook missing from repository root: $workbookName"
+            throw "Required local workbook missing from repository root (not shipped in git): $workbookName"
         }
         Copy-Item -LiteralPath $workbookSource `
             -Destination (Join-Path $workbookDestination $workbookName) -Force

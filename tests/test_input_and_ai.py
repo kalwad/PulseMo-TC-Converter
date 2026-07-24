@@ -1,11 +1,24 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
 from PySide6.QtCore import Qt
 
 from hil_test_case_converter.core import DocumentStatus, ModelStatus
 from hil_test_case_converter.core.state import AppState
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_BMS_INPUT = _REPO_ROOT / "BMS_Test_Procedures_LB_6B_CR7.xlsx"
+_TC2 = _REPO_ROOT / "TC2.xlsx"
 
+requires_local_workbooks = pytest.mark.skipif(
+    not _BMS_INPUT.exists() or not _TC2.exists(),
+    reason="Local BMS/TC2 workbooks are not present (not shipped in git)",
+)
+
+
+@requires_local_workbooks
 def test_bms_row_range_is_scoped_to_one_sheet() -> None:
     """Excel row 12 exists on every BMS sheet — selection must not cross sheets."""
 

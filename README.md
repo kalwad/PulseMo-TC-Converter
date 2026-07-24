@@ -190,13 +190,19 @@ automatic retry** when the model returns non-JSON. Failures store a truncated
 
 ## Workbooks & paths
 
-Required files:
+**Not in GitHub.** Customer Excel inputs, TC2 format samples, templates, and
+generated artifacts are **local-only** (ignored via `.gitignore`). Keep them on
+your machine / private share; never commit `*.xlsx` or `artifacts/` dumps.
+
+Required local files (place at repo root or under `workbooks/`):
 
 - `BMS_Test_Procedures_LB_6B_CR7.xlsx` — customer procedures
 - `TC2.xlsx` — **format sample** (layout reference), not gold answers per case
 
 Search order (`HIL_DATA_DIR`, exe dir, repo root, `workbooks/`, `assets/workbooks/`).
-Windows packaging copies both into `workbooks/` next to the executable.
+Windows packaging copies both into `workbooks/` next to the executable (build
+machine must already have the local workbooks). Pipeline tests that need these
+files skip automatically when they are absent.
 
 Runtime outputs (created on use):
 
