@@ -40,6 +40,7 @@ class AppState(QObject):
     workflow_changed = Signal(object)
     progress_changed = Signal(int, str)
     activity_added = Signal(object)
+    activities_changed = Signal()
     steps_changed = Signal()
     issues_changed = Signal()
     documents_changed = Signal()
@@ -382,6 +383,24 @@ class AppState(QObject):
         self.activity_events.append(event)
         self.activity_added.emit(event)
         self.state_changed.emit()
+
+    def remove_activity_cycle(self, cycle_id: str) -> int:
+        """Remove all Run activity events belonging to one Convert cycle."""
+
+        normalized = str(cycle_id or "").strip()
+        if not normalized:
+            return 0
+        before = len(self.activity_events)
+        self.activity_events = [
+            event
+            for event in self.activity_events
+            if str(getattr(event, "cycle_id", "") or "") != normalized
+        ]
+        removed = before - len(self.activity_events)
+        if removed:
+            self.activities_changed.emit()
+            self.state_changed.emit()
+        return removed
 
     def notify_steps_changed(self) -> None:
         self.steps_changed.emit()

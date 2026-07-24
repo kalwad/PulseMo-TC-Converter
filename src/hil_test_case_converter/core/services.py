@@ -141,6 +141,7 @@ class WorkflowService(QObject):
         self._run_started_at: datetime | None = None
         self._run_sequence = 0
         self._event_sequence = 0
+        self._active_cycle_id = ""
         self._elapsed_ms = 0
         self._conversion_operation_id = ""
         self._used_live_agent = False
@@ -270,9 +271,19 @@ class WorkflowService(QObject):
             return self._start_live_bms_conversion()
         return self._start_demo_timer_conversion()
 
+    def _begin_activity_cycle(self) -> str:
+        """Open a Convert cycle id stamped onto Run activity until the run ends."""
+
+        self._run_sequence += 1
+        self._active_cycle_id = f"RUN-{self._run_sequence:03d}"
+        return self._active_cycle_id
+
+    def _end_activity_cycle(self) -> None:
+        self._active_cycle_id = ""
+
     def _start_demo_timer_conversion(self) -> bool:
         self._run_started_at = self._clock()
-        self._run_sequence += 1
+        self._begin_activity_cycle()
         self._elapsed_ms = 0
         self._conversion_operation_id = ""
         self._used_live_agent = False
@@ -350,6 +361,7 @@ class WorkflowService(QObject):
             "The run stopped safely and can be restarted.",
         )
         self._append_run(WorkflowStage.CANCELLED)
+        self._end_activity_cycle()
         self.cancelled.emit()
         self.finished.emit(False)
         return True
@@ -973,6 +985,7 @@ class WorkflowService(QObject):
             "The proposed TC2 steps are ready for review.",
         )
         self._append_run(WorkflowStage.COMPLETE)
+        self._end_activity_cycle()
         self.finished.emit(True)
 
     def _start_agent_conversion(self) -> None:
@@ -1362,6 +1375,7 @@ class WorkflowService(QObject):
             message=message,
             progress=progress,
             details=details or {},
+            cycle_id=str(self._active_cycle_id or ""),
         )
         self.state.add_activity(event)
         return event

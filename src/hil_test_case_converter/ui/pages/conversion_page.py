@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, QObject, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -104,6 +105,9 @@ class ConversionPage(QWidget):
         self._connect_state()
         self._load_existing_events()
         self.refresh()
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
 
     def _build_progress_card(self) -> QFrame:
         card = Card(margins=(17, 11, 17, 11), spacing=8)
@@ -289,6 +293,16 @@ class ConversionPage(QWidget):
         header_layout.addStretch(1)
         self.log_count = make_label("0 events", "caption")
         header_layout.addWidget(self.log_count)
+        self.delete_cycle_button = make_button("Delete cycle", "ghost")
+        self.delete_cycle_button.setProperty("role", "compact")
+        self.delete_cycle_button.setObjectName("deleteActivityCycle")
+        self.delete_cycle_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.delete_cycle_button.setEnabled(False)
+        self.delete_cycle_button.setToolTip(
+            "Remove all Run activity lines from the selected Convert cycle."
+        )
+        self.delete_cycle_button.clicked.connect(self._delete_selected_cycle)
+        header_layout.addWidget(self.delete_cycle_button)
         clear = make_button("Clear view", "ghost")
         clear.setProperty("role", "compact")
         clear.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -325,7 +339,7 @@ class ConversionPage(QWidget):
         self.log_view.setModel(self.log_model)
         self.log_view.setAlternatingRowColors(True)
         self.log_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.log_view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.log_view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.log_view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.log_view.verticalHeader().setVisible(False)
         self.log_view.verticalHeader().setDefaultSectionSize(30)
@@ -338,8 +352,46 @@ class ConversionPage(QWidget):
         table_header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         self.log_view.setAccessibleName("Conversion activity log")
         self.log_view.setVisible(False)
+        self._selecting_cycle = False
+        selection = self.log_view.selectionModel()
+        if selection is not None:
+            selection.selectionChanged.connect(self._on_log_selection_changed)
         card.layout_.addWidget(self.log_view, 1)
         return card
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.MouseButtonPress and isinstance(
+            watched, QWidget
+        ):
+            if not self._is_log_interaction_target(watched):
+                self._clear_log_selection()
+        return super().eventFilter(watched, event)
+
+    def _is_log_interaction_target(self, widget: QWidget) -> bool:
+        current: QWidget | None = widget
+        while current is not None:
+            if current is self.log_view or current is getattr(
+                self, "delete_cycle_button", None
+            ):
+                return True
+            # Viewport / headers belong to the table.
+            parent = current.parentWidget()
+            if parent is self.log_view:
+                return True
+            current = parent
+        return False
+
+    def _clear_log_selection(self) -> None:
+        selection = self.log_view.selectionModel()
+        if selection is None or not selection.hasSelection():
+            self._update_delete_cycle_enabled()
+            return
+        self._selecting_cycle = True
+        try:
+            selection.clearSelection()
+        finally:
+            self._selecting_cycle = False
+        self._update_delete_cycle_enabled()
 
     def _connect_state(self) -> None:
         if hasattr(self.state, "progress_changed"):
@@ -348,6 +400,8 @@ class ConversionPage(QWidget):
             self.state.workflow_changed.connect(self._on_workflow)
         if hasattr(self.state, "activity_added"):
             self.state.activity_added.connect(self._append_event)
+        if hasattr(self.state, "activities_changed"):
+            self.state.activities_changed.connect(self._reload_activity_log)
         if hasattr(self.state, "reset_completed"):
             self.state.reset_completed.connect(self._reset_view)
         if hasattr(self.state, "source_rows_changed"):
@@ -676,6 +730,83 @@ class ConversionPage(QWidget):
         for event in getattr(self.state, "activity_events", []):
             self._append_event(event)
 
+    def _reload_activity_log(self) -> None:
+        self._clear_log()
+        self._load_existing_events()
+        self._update_delete_cycle_enabled()
+
+    def _row_cycle_id(self, row: int) -> str:
+        item = self.log_model.item(row, 0)
+        if item is None:
+            return ""
+        return str(item.data(Qt.ItemDataRole.UserRole) or "")
+
+    def _selected_cycle_id(self) -> str:
+        indexes = self.log_view.selectionModel().selectedRows()
+        if not indexes:
+            return ""
+        return self._row_cycle_id(indexes[0].row())
+
+    def _on_log_selection_changed(self, *_args: Any) -> None:
+        if self._selecting_cycle:
+            self._update_delete_cycle_enabled()
+            return
+        cycle_id = self._selected_cycle_id()
+        if not cycle_id:
+            self._update_delete_cycle_enabled()
+            return
+        rows = [
+            row
+            for row in range(self.log_model.rowCount())
+            if self._row_cycle_id(row) == cycle_id
+        ]
+        selection = self.log_view.selectionModel()
+        if selection is None or not rows:
+            self._update_delete_cycle_enabled()
+            return
+        selected_rows = {index.row() for index in selection.selectedRows()}
+        if selected_rows == set(rows):
+            self._update_delete_cycle_enabled()
+            return
+        self._selecting_cycle = True
+        try:
+            selection.clearSelection()
+            flags = (
+                QItemSelectionModel.SelectionFlag.Select
+                | QItemSelectionModel.SelectionFlag.Rows
+            )
+            batch = QItemSelection()
+            for row in rows:
+                top_left = self.log_model.index(row, 0)
+                bottom_right = self.log_model.index(row, self.log_model.columnCount() - 1)
+                batch.select(top_left, bottom_right)
+            selection.select(batch, flags)
+        finally:
+            self._selecting_cycle = False
+        self._update_delete_cycle_enabled()
+
+    def _update_delete_cycle_enabled(self) -> None:
+        enabled = bool(self._selected_cycle_id())
+        if hasattr(self, "delete_cycle_button"):
+            self.delete_cycle_button.setEnabled(enabled)
+
+    def _delete_selected_cycle(self) -> None:
+        cycle_id = self._selected_cycle_id()
+        if not cycle_id:
+            return
+        remover = getattr(self.state, "remove_activity_cycle", None)
+        if not callable(remover):
+            return
+        removed = int(remover(cycle_id) or 0)
+        if removed:
+            toast = getattr(self.state, "toast_requested", None)
+            if toast is not None:
+                toast.emit(
+                    f"Removed {removed} activity line(s) from {cycle_id}.",
+                    "info",
+                )
+        self._update_delete_cycle_enabled()
+
     @staticmethod
     def _format_local_time(timestamp: Any) -> str:
         """Show the operator's local wall clock (not UTC, not elapsed duration)."""
@@ -698,6 +829,7 @@ class ConversionPage(QWidget):
         stage = _value(getattr(event, "stage", "System"))
         message = str(getattr(event, "message", event))
         details = getattr(event, "details", {}) or {}
+        cycle_id = str(getattr(event, "cycle_id", "") or "")
         source = str(
             getattr(event, "source_reference", getattr(event, "source", ""))
             or details.get("reference", "")
@@ -710,13 +842,20 @@ class ConversionPage(QWidget):
         ]
         for item in items:
             item.setEditable(False)
+            if cycle_id:
+                item.setData(cycle_id, Qt.ItemDataRole.UserRole)
         if details:
             details_text = "\n".join(
                 f"{str(key).replace('_', ' ').title()}: {value}"
                 for key, value in details.items()
             )
+            if cycle_id:
+                details_text = f"Cycle: {cycle_id}\n{details_text}"
             for item in items:
                 item.setToolTip(details_text)
+        elif cycle_id:
+            for item in items:
+                item.setToolTip(f"Cycle: {cycle_id}")
         color = {
             "Info": "#38BDF8",
             "Information": "#38BDF8",
@@ -739,6 +878,7 @@ class ConversionPage(QWidget):
         self.log_count.setText("0 events")
         self.log_view.setVisible(False)
         self.empty_log_label.setVisible(True)
+        self._update_delete_cycle_enabled()
 
     def _reset_view(self) -> None:
         self._progress_target = 0.0

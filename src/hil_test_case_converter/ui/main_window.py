@@ -815,6 +815,34 @@ class MainWindow(QMainWindow):
         for route, state in states.items():
             self._workflow_buttons[route].set_state(state)
 
+        # Hard-disable Review/Export until BMS Convert finishes (visual lock alone
+        # still allowed clicks and could check the exclusive button group).
+        bms_conversion_lock = mode == "bms" and not conversion_done
+        for route in ("review", "export"):
+            enabled = not bms_conversion_lock
+            step = self._workflow_buttons[route]
+            step.setEnabled(enabled)
+            step.setCursor(
+                Qt.CursorShape.ArrowCursor
+                if bms_conversion_lock
+                else Qt.CursorShape.PointingHandCursor
+            )
+            step.setFocusPolicy(
+                Qt.FocusPolicy.NoFocus
+                if bms_conversion_lock
+                else Qt.FocusPolicy.StrongFocus
+            )
+            nav = self._nav_buttons.get(route)
+            if nav is not None:
+                nav.setEnabled(enabled)
+                label = self.NAV_LABELS[route]
+                description = self.NAV_DESCRIPTIONS[route]
+                nav.setToolTip(
+                    "Finish Convert with live Qwen before opening Review or Export."
+                    if bms_conversion_lock
+                    else f"{label}\n{description}"
+                )
+
     def _show_toast(self, first: str, second: str) -> None:
         levels = {"success", "warning", "danger", "error", "info"}
         normalized = str(second).lower()

@@ -360,6 +360,7 @@ class ActivityEvent:
     message: str
     progress: int | None = None
     details: dict[str, Any] = field(default_factory=dict)
+    cycle_id: str = ""
 
 
 @dataclass(slots=True)

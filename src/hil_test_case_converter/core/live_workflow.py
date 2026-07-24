@@ -63,7 +63,7 @@ class LiveBmsConvertController(QObject):
             workbook = str(DEFAULT_INPUT)
 
         host._run_started_at = host._clock()
-        host._run_sequence += 1
+        host._begin_activity_cycle()
         host._elapsed_ms = 0
         state.export_succeeded = False
         state.last_export_path = ""
@@ -268,145 +268,153 @@ class LiveBmsConvertController(QObject):
         state.conversion_total_seconds = total_seconds
         state.conversion_case_timings = list(data.get("timings") or [])
 
-        if data.get("cancelled"):
-            state.set_workflow(
-                WorkflowStage.CANCELLED,
-                state.progress,
-                "Conversion cancelled · restart when ready",
-                running=False,
-                elapsed_seconds=int(total_seconds),
-            )
-            host._add_activity(
-                "WARNING",
-                f"Live conversion cancelled after {total_seconds:.1f}s",
-                progress=state.progress,
-            )
-            state.toast_requested.emit(
-                "Conversion cancelled",
-                "Live Qwen run stopped. Select cases and start again when ready.",
-            )
-            host._append_run(WorkflowStage.CANCELLED)
-            host.cancelled.emit()
-            host.finished.emit(False)
-            return
-
-        if not success:
-            error = str(data.get("error") or "Unknown conversion error")
-            state.set_workflow(
-                WorkflowStage.FAILED,
-                state.progress,
-                f"Conversion failed · {error}",
-                running=False,
-                elapsed_seconds=int(total_seconds),
-            )
-            host._add_activity("ERROR", f"Live conversion failed: {error}", progress=0)
-            state.toast_requested.emit("Conversion failed", error)
-            host._append_run(WorkflowStage.FAILED)
-            host.finished.emit(False)
-            return
-
-        proposed = list(data.get("proposed_steps") or [])
-        issues = list(data.get("issues") or [])
-        summary = dict(data.get("summary") or {})
-        failures = list(data.get("failures") or [])
-        state.proposed_steps = proposed
-        state.issues = issues
-        state.compliance_summary = summary
-        state.conversion_failure_count = len(failures)
-        case_count = int(summary.get("case_count") or 0)
-        step_count = int(summary.get("step_count") or 0)
-        issue_count = int(summary.get("issue_count") or 0)
-        failed_count = len(failures)
-        succeeded = case_count > 0 and bool(proposed)
-        state.set_conversion_completed(succeeded)
-        state.steps_changed.emit()
-        state.issues_changed.emit()
-        state.accuracy_changed.emit()
-        if failed_count and not succeeded:
-            action = (
-                f"Failed · 0 succeeded · {failed_count} failed · "
-                f"{total_seconds:.1f}s total — fix Ollama/model, then Restart conversion"
-            )
-            state.toast_requested.emit(
-                "Conversion produced no steps",
-                "Review stays locked until at least one case succeeds. "
-                "Check Run activity, confirm the local model is ready, then restart Convert.",
-            )
-        elif failed_count:
-            action = (
-                f"Finished · {case_count} succeeded · {failed_count} failed · "
-                f"{step_count} steps · {total_seconds:.1f}s total"
-            )
-        else:
-            action = (
-                f"Complete · {case_count} succeeded · {step_count} steps · "
-                f"{total_seconds:.1f}s total"
-            )
-        state.set_workflow(
-            WorkflowStage.COMPLETE,
-            100,
-            action,
-            running=False,
-            elapsed_seconds=int(total_seconds),
-        )
-        finished_timings = list(data.get("timings") or [])
-        if finished_timings:
-            state.conversion_case_timings = finished_timings
-        host._add_activity(
-            "INFO",
-            (
-                f"Live Qwen finished · overall {total_seconds:.1f}s · "
-                f"{case_count} succeeded · {failed_count} failed · "
-                f"{issue_count} naming/format issue(s)"
-            ),
-            progress=100,
-            details={"total_seconds": total_seconds, "summary": summary},
-        )
-
-        from hil_test_case_converter.core.audit import (
-            new_conversion_id,
-            write_conversion_audit,
-        )
-
-        conversion_id = new_conversion_id()
-        state.last_conversion_id = conversion_id
         try:
-            audit_path = write_conversion_audit(
-                conversion_id=conversion_id,
-                model_id=str(data.get("model_id") or state.model_id),
-                workbook_path=str(getattr(state, "input_workbook_path", "")),
-                summary=summary,
-                timings=list(state.conversion_case_timings),
-                failures=failures,
-                total_seconds=total_seconds,
+            if data.get("cancelled"):
+                state.set_workflow(
+                    WorkflowStage.CANCELLED,
+                    state.progress,
+                    "Conversion cancelled · restart when ready",
+                    running=False,
+                    elapsed_seconds=int(total_seconds),
+                )
+                host._add_activity(
+                    "WARNING",
+                    f"Live conversion cancelled after {total_seconds:.1f}s",
+                    progress=state.progress,
+                )
+                state.toast_requested.emit(
+                    "Conversion cancelled",
+                    "Live Qwen run stopped. Select cases and start again when ready.",
+                )
+                host._append_run(WorkflowStage.CANCELLED)
+                host.cancelled.emit()
+                host.finished.emit(False)
+                return
+
+            if not success:
+                error = str(data.get("error") or "Unknown conversion error")
+                state.set_workflow(
+                    WorkflowStage.FAILED,
+                    state.progress,
+                    f"Conversion failed · {error}",
+                    running=False,
+                    elapsed_seconds=int(total_seconds),
+                )
+                host._add_activity(
+                    "ERROR", f"Live conversion failed: {error}", progress=0
+                )
+                state.toast_requested.emit("Conversion failed", error)
+                host._append_run(WorkflowStage.FAILED)
+                host.finished.emit(False)
+                return
+
+            proposed = list(data.get("proposed_steps") or [])
+            issues = list(data.get("issues") or [])
+            summary = dict(data.get("summary") or {})
+            failures = list(data.get("failures") or [])
+            state.proposed_steps = proposed
+            state.issues = issues
+            state.compliance_summary = summary
+            state.conversion_failure_count = len(failures)
+            case_count = int(summary.get("case_count") or 0)
+            step_count = int(summary.get("step_count") or 0)
+            issue_count = int(summary.get("issue_count") or 0)
+            failed_count = len(failures)
+            succeeded = case_count > 0 and bool(proposed)
+            state.set_conversion_completed(succeeded)
+            state.steps_changed.emit()
+            state.issues_changed.emit()
+            state.accuracy_changed.emit()
+            if failed_count and not succeeded:
+                action = (
+                    f"Failed · 0 succeeded · {failed_count} failed · "
+                    f"{total_seconds:.1f}s total — fix Ollama/model, then Restart conversion"
+                )
+                state.toast_requested.emit(
+                    "Conversion produced no steps",
+                    "Review stays locked until at least one case succeeds. "
+                    "Check Run activity, confirm the local model is ready, then restart Convert.",
+                )
+            elif failed_count:
+                action = (
+                    f"Finished · {case_count} succeeded · {failed_count} failed · "
+                    f"{step_count} steps · {total_seconds:.1f}s total"
+                )
+            else:
+                action = (
+                    f"Complete · {case_count} succeeded · {step_count} steps · "
+                    f"{total_seconds:.1f}s total"
+                )
+            state.set_workflow(
+                WorkflowStage.COMPLETE,
+                100,
+                action,
+                running=False,
+                elapsed_seconds=int(total_seconds),
             )
-            state.last_audit_path = str(audit_path)
+            finished_timings = list(data.get("timings") or [])
+            if finished_timings:
+                state.conversion_case_timings = finished_timings
             host._add_activity(
                 "INFO",
-                f"Audit trail written · {audit_path.name}",
+                (
+                    f"Live Qwen finished · overall {total_seconds:.1f}s · "
+                    f"{case_count} succeeded · {failed_count} failed · "
+                    f"{issue_count} naming/format issue(s)"
+                ),
                 progress=100,
-                details={"audit_path": str(audit_path), "conversion_id": conversion_id},
-            )
-        except OSError as exc:
-            host._add_activity(
-                "WARNING",
-                f"Could not write conversion audit: {exc}",
-                progress=100,
+                details={"total_seconds": total_seconds, "summary": summary},
             )
 
-        if failures:
-            state.toast_requested.emit(
-                (
-                    f"Conversion finished with {len(failures)} failed case(s). "
-                    f"{case_count} succeeded in {total_seconds:.1f}s — Export is blocked "
-                    "until Convert succeeds with no failures."
-                ),
-                "warning",
+            from hil_test_case_converter.core.audit import (
+                new_conversion_id,
+                write_conversion_audit,
             )
-        else:
-            state.toast_requested.emit(
-                f"{case_count} cases standardized to TC2 in {total_seconds:.1f}s.",
-                "success",
-            )
-        host._append_run(WorkflowStage.COMPLETE)
-        host.finished.emit(True)
+
+            conversion_id = new_conversion_id()
+            state.last_conversion_id = conversion_id
+            try:
+                audit_path = write_conversion_audit(
+                    conversion_id=conversion_id,
+                    model_id=str(data.get("model_id") or state.model_id),
+                    workbook_path=str(getattr(state, "input_workbook_path", "")),
+                    summary=summary,
+                    timings=list(state.conversion_case_timings),
+                    failures=failures,
+                    total_seconds=total_seconds,
+                )
+                state.last_audit_path = str(audit_path)
+                host._add_activity(
+                    "INFO",
+                    f"Audit trail written · {audit_path.name}",
+                    progress=100,
+                    details={
+                        "audit_path": str(audit_path),
+                        "conversion_id": conversion_id,
+                    },
+                )
+            except OSError as exc:
+                host._add_activity(
+                    "WARNING",
+                    f"Could not write conversion audit: {exc}",
+                    progress=100,
+                )
+
+            if failures:
+                state.toast_requested.emit(
+                    (
+                        f"Conversion finished with {len(failures)} failed case(s). "
+                        f"{case_count} succeeded in {total_seconds:.1f}s — Export is blocked "
+                        "until Convert succeeds with no failures."
+                    ),
+                    "warning",
+                )
+            else:
+                state.toast_requested.emit(
+                    f"{case_count} cases standardized to TC2 in {total_seconds:.1f}s.",
+                    "success",
+                )
+            host._append_run(WorkflowStage.COMPLETE)
+            host.finished.emit(True)
+        finally:
+            host._end_activity_cycle()

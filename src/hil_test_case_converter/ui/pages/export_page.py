@@ -63,7 +63,7 @@ class ExportPage(ScrollPage):
         )
 
         self.header = PageHeader(
-            "Export the TC2 workbook" if self._bms_mode else "Prepare the TC1 output",
+            "Export Workbook" if self._bms_mode else "Prepare the TC1 output",
             (
                 "Choose a folder and write the standardized TC2 Excel file."
                 if self._bms_mode
@@ -161,7 +161,7 @@ class ExportPage(ScrollPage):
         action_row = QHBoxLayout()
         action_row.addStretch()
         self.export_button = make_button(
-            "Export TC2 workbook" if self._bms_mode else "Run export simulation",
+            "Export Workbook" if self._bms_mode else "Run export simulation",
             "primary",
             icon=themed_icon("fa6s.file-export", "#FFFFFF"),
             tooltip=(

@@ -227,13 +227,12 @@ class WorkflowStepButton(QPushButton):
 
     def set_state(self, state: str) -> None:
         normalized = state if state in self.STATE_LABELS else "idle"
-        if normalized == self.state:
-            return
-        self.state = normalized
-        self.setProperty("state", normalized)
-        self._apply_state_icon()
-        self._refresh_copy()
-        repolish(self)
+        if normalized != self.state:
+            self.state = normalized
+            self.setProperty("state", normalized)
+            self._apply_state_icon()
+            self._refresh_copy()
+            repolish(self)
 
     def _stop_spin(self) -> None:
         spin = self._spin
