@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -129,7 +129,9 @@ class DemoWorkflowService(QObject):
         self.model_service = model_service
         self.tick_interval_ms = tick_interval_ms
         self.progress_increment = progress_increment
-        self._clock = clock or (lambda: datetime.now(UTC))
+        # Local wall clock for Run activity — UTC made the Time column look "wrong"
+        # (e.g. 05:00 when the machine was 01:00).
+        self._clock = clock or (lambda: datetime.now().astimezone())
         self._timer = QTimer(self)
         self._timer.setInterval(tick_interval_ms)
         self._timer.timeout.connect(self.advance_once)
@@ -471,19 +473,36 @@ class DemoWorkflowService(QObject):
         self.state.issues = issues
         self.state.compliance_summary = summary
         self.state.conversion_failure_count = len(failures)
-        self.state.set_conversion_completed(True)
-        self.state.steps_changed.emit()
-        self.state.issues_changed.emit()
-        self.state.accuracy_changed.emit()
-
         case_count = int(summary.get("case_count") or 0)
         step_count = int(summary.get("step_count") or 0)
         issue_count = int(summary.get("issue_count") or 0)
-        fail_note = f" · {len(failures)} failed" if failures else ""
-        action = (
-            f"Complete · {case_count} cases · {step_count} steps · "
-            f"{total_seconds:.1f}s total{fail_note}"
-        )
+        failed_count = len(failures)
+        # Unlock Review/Export only when at least one case produced steps.
+        succeeded = case_count > 0 and bool(proposed)
+        self.state.set_conversion_completed(succeeded)
+        self.state.steps_changed.emit()
+        self.state.issues_changed.emit()
+        self.state.accuracy_changed.emit()
+        if failed_count and not succeeded:
+            action = (
+                f"Failed · 0 succeeded · {failed_count} failed · "
+                f"{total_seconds:.1f}s total — fix Ollama/model, then Restart conversion"
+            )
+            self.state.toast_requested.emit(
+                "Conversion produced no steps",
+                "Review stays locked until at least one case succeeds. "
+                "Check Run activity, confirm Qwen3 14B is ready, then restart Convert.",
+            )
+        elif failed_count:
+            action = (
+                f"Finished · {case_count} succeeded · {failed_count} failed · "
+                f"{step_count} steps · {total_seconds:.1f}s total"
+            )
+        else:
+            action = (
+                f"Complete · {case_count} succeeded · {step_count} steps · "
+                f"{total_seconds:.1f}s total"
+            )
         self.state.set_workflow(
             WorkflowStage.COMPLETE,
             100,
@@ -509,7 +528,8 @@ class DemoWorkflowService(QObject):
             "INFO",
             (
                 f"Live Qwen finished · overall {total_seconds:.1f}s · "
-                f"{case_count} cases · {issue_count} naming/format issue(s)"
+                f"{case_count} succeeded · {failed_count} failed · "
+                f"{issue_count} naming/format issue(s)"
             ),
             progress=100,
             details={"total_seconds": total_seconds, "summary": summary},

@@ -325,11 +325,18 @@ class DashboardPage(QWidget):
         self.recent_model.removeRows(0, self.recent_model.rowCount())
         for record in list(getattr(self.state, "runs", []))[:4]:
             started = getattr(record, "started_at", None)
-            started_text = (
-                started.strftime("%b %d · %H:%M")
-                if hasattr(started, "strftime")
-                else "Demo session"
-            )
+            if hasattr(started, "strftime"):
+                try:
+                    local = (
+                        started.astimezone()
+                        if getattr(started, "tzinfo", None) is not None
+                        else started
+                    )
+                    started_text = local.strftime("%b %d · %H:%M")
+                except (OSError, TypeError, ValueError):
+                    started_text = started.strftime("%b %d · %H:%M")
+            else:
+                started_text = "Demo session"
             status = _enum_text(getattr(record, "status", "Ready"))
             duration = int(getattr(record, "duration_seconds", 0))
             row = (

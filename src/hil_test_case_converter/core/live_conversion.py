@@ -235,8 +235,8 @@ class LiveConversionWorker(QObject):
             client = PipelineOllamaClient(
                 endpoint=self.endpoint,
                 model_id=self.model_id,
-                # Soft ceiling for the <30s/case product target; cancel still works.
-                request_timeout=45.0,
+                # 14B demos often need 1–3 minutes/case; 45s was aborting warm runs.
+                request_timeout=300.0,
                 cancel_event=self._cancel,
             )
             self._client = client
@@ -344,21 +344,24 @@ class LiveConversionWorker(QObject):
                     return
                 except Exception as exc:  # noqa: BLE001 — continue other cases
                     elapsed = time.monotonic() - case_started
-                    failures.append(
-                        {
-                            "case_id": case.test_case_id,
-                            "seconds": round(elapsed, 2),
-                            "error": str(exc),
-                        }
-                    )
-                    timings.append(
-                        {
-                            "case_id": case.test_case_id,
-                            "seconds": round(elapsed, 2),
-                            "ok": False,
-                            "error": str(exc),
-                        }
-                    )
+                    raw_snippet = str(getattr(exc, "raw_response", "") or "")[:2000]
+                    failure = {
+                        "case_id": case.test_case_id,
+                        "seconds": round(elapsed, 2),
+                        "error": str(exc),
+                    }
+                    if raw_snippet:
+                        failure["raw_response"] = raw_snippet
+                    failures.append(failure)
+                    timing = {
+                        "case_id": case.test_case_id,
+                        "seconds": round(elapsed, 2),
+                        "ok": False,
+                        "error": str(exc),
+                    }
+                    if raw_snippet:
+                        timing["raw_response"] = raw_snippet
+                    timings.append(timing)
                     self.progress.emit(
                         int((index / total) * 100),
                         f"Case {index}/{total} · {case.test_case_id} · failed ({elapsed:.1f}s)",

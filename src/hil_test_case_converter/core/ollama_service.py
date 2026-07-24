@@ -93,7 +93,7 @@ class OllamaClient:
     """Small synchronous Ollama REST client intended to run in a worker thread."""
 
     DEFAULT_ENDPOINT = "http://127.0.0.1:11434"
-    DEFAULT_MODEL_ID = "qwen3:4b"
+    DEFAULT_MODEL_ID = "qwen3:14b"
     MAX_SAMPLE_ROWS = 8
 
     def __init__(

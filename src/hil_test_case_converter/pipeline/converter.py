@@ -222,14 +222,45 @@ class QwenConverter:
                 used_cache = True
                 raw_excerpt = "cache-hit"
             else:
-                decoded = self.client.chat(
-                    system_prompt=system,
-                    user_prompt=user_prompt,
-                    schema=_steps_schema(self.config.function_names, max_items=18),
-                    temperature=0.1,
-                    context_size=self.context_size,
-                    response_limit=780,
-                )
+                schema = _steps_schema(self.config.function_names, max_items=18)
+                try:
+                    decoded = self.client.chat(
+                        system_prompt=system,
+                        user_prompt=user_prompt,
+                        schema=schema,
+                        temperature=0.1,
+                        context_size=self.context_size,
+                        response_limit=1200,
+                    )
+                except OllamaError as exc:
+                    # One salvage retry for truncated / fenced / prose-wrapped JSON.
+                    if not getattr(exc, "raw_response", "") and "JSON" not in str(exc):
+                        raise
+                    try:
+                        decoded = self.client.chat(
+                            system_prompt=(
+                                f"{system}\n\n"
+                                "Return ONLY one JSON object that matches the schema. "
+                                "No markdown fences, no commentary."
+                            ),
+                            user_prompt=(
+                                f"{user_prompt}\n\n"
+                                "Previous reply was not valid JSON. Reply with JSON only."
+                            ),
+                            schema=schema,
+                            temperature=0.0,
+                            context_size=self.context_size,
+                            response_limit=1400,
+                        )
+                    except OllamaError as retry_exc:
+                        if not getattr(retry_exc, "raw_response", "") and getattr(
+                            exc, "raw_response", ""
+                        ):
+                            raise OllamaError(
+                                str(retry_exc),
+                                raw_response=str(exc.raw_response),
+                            ) from retry_exc
+                        raise
                 raw_excerpt = json.dumps(decoded)[:2000]
                 model_steps = _parse_steps(decoded, set(self.config.function_names))
                 self._store_cache(user_prompt, model_steps)

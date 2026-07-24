@@ -69,11 +69,25 @@ def create_application(
         except ValueError:
             model_id = OllamaClient.DEFAULT_MODEL_ID
             app_settings.setValue("model/id", model_id)
+        # One-time upgrade from the old 4B product default (flaky JSON on live Convert).
+        if not app_settings.value("model/stable_default_v1", False):
+            if model_id == "qwen3:4b":
+                model_id = OllamaClient.DEFAULT_MODEL_ID
+            app_settings.setValue("model/stable_default_v1", True)
+        # Always persist the resolved demo default so Settings cannot show a blank model.
+        app_settings.setValue("model/id", model_id)
         try:
             client = OllamaClient(endpoint=endpoint, model_id=model_id)
         except ValueError:
             client = OllamaClient()
+            model_id = client.model_id
+            app_settings.setValue("model/id", model_id)
         model_service = OllamaModelService(state, client)
+        # Keep shell labels in sync with the resolved runtime model.
+        from hil_test_case_converter.core.model_profiles import DISPLAY_NAME_BY_MODEL_ID
+
+        state.model_id = client.model_id
+        state.model_name = DISPLAY_NAME_BY_MODEL_ID.get(client.model_id, client.model_id)
     service = DemoWorkflowService(state, model_service=model_service)
     window = MainWindow(state, service, theme_manager, app_settings)
 

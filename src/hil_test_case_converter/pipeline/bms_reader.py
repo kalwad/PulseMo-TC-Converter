@@ -41,19 +41,73 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
     return data
 
 
-def _find_header_row(worksheet, max_scan: int = 40) -> tuple[int, dict[str, int]]:
-    for row in range(1, max_scan + 1):
+def _find_header_mapping(
+    rows: list[tuple[Any, ...]], max_scan: int = 40
+) -> tuple[int, dict[str, int]]:
+    """Return 0-based header row index and field→0-based column mapping."""
+
+    for index, values in enumerate(rows[:max_scan]):
         mapping: dict[str, int] = {}
-        for column in range(1, 12):
-            header = _norm_header(worksheet.cell(row, column).value)
+        for column, value in enumerate(values[:11]):
+            header = _norm_header(value)
             if not header:
                 continue
             for field, aliases in HEADER_ALIASES.items():
                 if header in aliases and field not in mapping:
                     mapping[field] = column
         if "test_case_id" in mapping and "procedure" in mapping:
-            return row, mapping
-    raise ValueError(f"Could not locate BMS header row in sheet {worksheet.title!r}")
+            return index, mapping
+    raise ValueError("Could not locate BMS header row")
+
+
+def _cases_from_rows(
+    rows: list[tuple[Any, ...]],
+    sheet_name: str,
+) -> list[NormalizedTestCase]:
+    try:
+        header_index, columns = _find_header_mapping(rows)
+    except ValueError as exc:
+        raise ValueError(f"Could not locate BMS header row in sheet {sheet_name!r}") from exc
+
+    cases: list[NormalizedTestCase] = []
+    for offset, values in enumerate(rows[header_index + 1 :], start=1):
+        excel_row = header_index + 1 + offset
+
+        def col(field: str) -> object:
+            index = columns.get(field)
+            if index is None or index >= len(values):
+                return None
+            return values[index]
+
+        test_case_id = _cell_str(col("test_case_id"))
+        if not test_case_id or test_case_id.lower().startswith("test case"):
+            continue
+        procedure = _cell_str(col("procedure"))
+        acceptance = _cell_str(col("acceptance")) if "acceptance" in columns else ""
+        if not procedure and not acceptance:
+            continue
+        cases.append(
+            NormalizedTestCase(
+                test_case_id=test_case_id,
+                sheet=sheet_name,
+                requirement_id=(
+                    _cell_str(col("requirement_id")) if "requirement_id" in columns else ""
+                ),
+                objective=_cell_str(col("objective")) if "objective" in columns else "",
+                procedure=procedure,
+                acceptance=acceptance,
+                excel_row=excel_row,
+            )
+        )
+    return cases
+
+
+def _sheet_rows(worksheet) -> list[tuple[Any, ...]]:
+    # iter_rows is dramatically faster than Worksheet.cell() in read_only mode.
+    return [
+        tuple(row)
+        for row in worksheet.iter_rows(min_row=1, max_col=11, values_only=True)
+    ]
 
 
 def read_bms_sheet(path: str | Path, sheet_name: str) -> list[NormalizedTestCase]:
@@ -63,39 +117,7 @@ def read_bms_sheet(path: str | Path, sheet_name: str) -> list[NormalizedTestCase
     try:
         if sheet_name not in workbook.sheetnames:
             raise ValueError(f"Sheet {sheet_name!r} not found in {path}")
-        worksheet = workbook[sheet_name]
-        header_row, columns = _find_header_row(worksheet)
-        cases: list[NormalizedTestCase] = []
-        for row in range(header_row + 1, (worksheet.max_row or header_row) + 1):
-            test_case_id = _cell_str(worksheet.cell(row, columns["test_case_id"]).value)
-            if not test_case_id or test_case_id.lower().startswith("test case"):
-                continue
-            procedure = _cell_str(worksheet.cell(row, columns["procedure"]).value)
-            acceptance = (
-                _cell_str(worksheet.cell(row, columns["acceptance"]).value)
-                if "acceptance" in columns
-                else ""
-            )
-            if not procedure and not acceptance:
-                continue
-            cases.append(
-                NormalizedTestCase(
-                    test_case_id=test_case_id,
-                    sheet=sheet_name,
-                    requirement_id=_cell_str(
-                        worksheet.cell(row, columns["requirement_id"]).value
-                    )
-                    if "requirement_id" in columns
-                    else "",
-                    objective=_cell_str(worksheet.cell(row, columns["objective"]).value)
-                    if "objective" in columns
-                    else "",
-                    procedure=procedure,
-                    acceptance=acceptance,
-                    excel_row=row,
-                )
-            )
-        return cases
+        return _cases_from_rows(_sheet_rows(workbook[sheet_name]), sheet_name)
     finally:
         workbook.close()
 
@@ -148,7 +170,8 @@ def list_bms_sheets(path: str | Path) -> list[str]:
 def load_all_bms_cases(input_workbook: str | Path) -> list[NormalizedTestCase]:
     """Load every populated test case from all BMS procedure sheets.
 
-    Opens the workbook once so GUI startup stays responsive across ~11 sheets.
+    Opens the workbook once and streams rows via iter_rows so GUI startup stays
+    responsive across ~11 sheets.
     """
 
     path = Path(input_workbook)
@@ -160,41 +183,9 @@ def load_all_bms_cases(input_workbook: str | Path) -> list[NormalizedTestCase]:
         ]
         for sheet_name in sheet_names:
             try:
-                worksheet = workbook[sheet_name]
-                header_row, columns = _find_header_row(worksheet)
+                cases.extend(_cases_from_rows(_sheet_rows(workbook[sheet_name]), sheet_name))
             except ValueError:
                 continue
-            for row in range(header_row + 1, (worksheet.max_row or header_row) + 1):
-                test_case_id = _cell_str(worksheet.cell(row, columns["test_case_id"]).value)
-                if not test_case_id or test_case_id.lower().startswith("test case"):
-                    continue
-                procedure = _cell_str(worksheet.cell(row, columns["procedure"]).value)
-                acceptance = (
-                    _cell_str(worksheet.cell(row, columns["acceptance"]).value)
-                    if "acceptance" in columns
-                    else ""
-                )
-                if not procedure and not acceptance:
-                    continue
-                cases.append(
-                    NormalizedTestCase(
-                        test_case_id=test_case_id,
-                        sheet=sheet_name,
-                        requirement_id=(
-                            _cell_str(worksheet.cell(row, columns["requirement_id"]).value)
-                            if "requirement_id" in columns
-                            else ""
-                        ),
-                        objective=(
-                            _cell_str(worksheet.cell(row, columns["objective"]).value)
-                            if "objective" in columns
-                            else ""
-                        ),
-                        procedure=procedure,
-                        acceptance=acceptance,
-                        excel_row=row,
-                    )
-                )
     finally:
         workbook.close()
     return cases

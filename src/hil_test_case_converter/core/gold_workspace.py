@@ -32,9 +32,9 @@ except FileNotFoundError:
     DEFAULT_INPUT = Path("BMS_Test_Procedures_LB_6B_CR7.xlsx")
     DEFAULT_FORMAT_REFERENCE = Path("TC2.xlsx")
 
-# Pre-select a small Impact Response set so Convert is intentional; all sheets load.
+# Pre-select one Impact Response case so a live Convert stays demo-safe (~1–2 min on 14B).
 _DEFAULT_SELECTED_PREFIX = "TC_ImpactResponse_"
-_DEFAULT_SELECTED_COUNT = 10
+_DEFAULT_SELECTED_COUNT = 1
 
 
 def _bms_library_definitions(config: DomainConfig) -> list[LibraryDefinition]:

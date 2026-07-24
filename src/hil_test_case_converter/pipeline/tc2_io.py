@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
@@ -15,6 +16,8 @@ LABEL_COLUMN = 5  # column E
 FIRST_STEP_COLUMN = 6  # column F = Step1
 DEFAULT_MAX_STEPS = 50
 BLOCK_HEIGHT = 8  # header + function + 5 params + spacer
+_LABEL_INDEX = LABEL_COLUMN - 1
+_FIRST_STEP_INDEX = FIRST_STEP_COLUMN - 1
 
 
 def _cell_str(value: object) -> str:
@@ -27,6 +30,44 @@ def _is_tc_header(value: str) -> bool:
     return bool(re.fullmatch(r"TC\d+", value.strip(), flags=re.IGNORECASE))
 
 
+def _row_value(row: tuple[Any, ...] | list[Any], index: int) -> object:
+    if index < 0 or index >= len(row):
+        return None
+    return row[index]
+
+
+def _read_block_from_rows(
+    rows: list[tuple[Any, ...]],
+    start_index: int,
+) -> TestCaseBlock:
+    header = rows[start_index] if start_index < len(rows) else ()
+    tc_id = _cell_str(_row_value(header, _LABEL_INDEX)).upper()
+    steps: list[PipelineStep] = []
+    for offset in range(DEFAULT_MAX_STEPS):
+        column = _FIRST_STEP_INDEX + offset
+
+        def cell_at(row_offset: int) -> str:
+            row_index = start_index + row_offset
+            if row_index >= len(rows):
+                return ""
+            return _cell_str(_row_value(rows[row_index], column))
+
+        function = cell_at(1)
+        if not function:
+            break
+        steps.append(
+            PipelineStep(
+                function=function,
+                p1=cell_at(2),
+                p2=cell_at(3),
+                p3=cell_at(4),
+                p4=cell_at(5),
+                p5=cell_at(6),
+            )
+        )
+    return TestCaseBlock(tc_id=tc_id, steps=steps, start_row=start_index + 1)
+
+
 def read_tc2_workbook(path: str | Path, sheet_name: str = TC2_SHEET_NAME) -> list[TestCaseBlock]:
     """Parse a TC2-layout workbook into ordered test-case blocks."""
 
@@ -35,22 +76,32 @@ def read_tc2_workbook(path: str | Path, sheet_name: str = TC2_SHEET_NAME) -> lis
         if sheet_name not in workbook.sheetnames:
             raise ValueError(f"Sheet {sheet_name!r} not found in {path}")
         worksheet = workbook[sheet_name]
+        # Stream once — Worksheet.cell() in read_only mode is extremely slow.
+        rows = [
+            tuple(row)
+            for row in worksheet.iter_rows(
+                min_row=1,
+                max_col=FIRST_STEP_COLUMN + DEFAULT_MAX_STEPS - 1,
+                values_only=True,
+            )
+        ]
         blocks: list[TestCaseBlock] = []
-        max_row = worksheet.max_row or 1
-        row = 1
-        while row <= max_row:
-            label = _cell_str(worksheet.cell(row, LABEL_COLUMN).value)
+        index = 0
+        while index < len(rows):
+            label = _cell_str(_row_value(rows[index], _LABEL_INDEX))
             if _is_tc_header(label):
-                blocks.append(_read_block(worksheet, row))
-                row += BLOCK_HEIGHT
+                blocks.append(_read_block_from_rows(rows, index))
+                index += BLOCK_HEIGHT
             else:
-                row += 1
+                index += 1
         return blocks
     finally:
         workbook.close()
 
 
 def _read_block(worksheet: Worksheet, start_row: int) -> TestCaseBlock:
+    """Compatibility helper for non-read-only worksheets."""
+
     tc_id = _cell_str(worksheet.cell(start_row, LABEL_COLUMN).value).upper()
     steps: list[PipelineStep] = []
     for offset in range(DEFAULT_MAX_STEPS):

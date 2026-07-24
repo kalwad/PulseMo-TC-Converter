@@ -227,17 +227,17 @@ class SettingsPage(ScrollPage):
 
         for display, model_id in APPROVED_MODEL_PROFILES:
             suffix = {
-                "qwen3:4b": "recommended · ~15–30s/case",
-                "qwen3:8b": "higher quality · slower",
-                "qwen3:14b": "slower on small machines",
+                "qwen3:4b": "faster · ~15–30s/case · less reliable JSON",
+                "qwen3:8b": "balanced quality / speed",
+                "qwen3:14b": "recommended for demos · slower",
                 "qwen3.6:27b": "not recommended for Convert",
             }.get(model_id, "")
             label = f"{display} ({suffix})" if suffix else display
             self.model.addItem(label, model_id)
         try:
-            current_id = resolve_model_id(str(getattr(self.state, "model_id", "qwen3:4b")))
+            current_id = resolve_model_id(str(getattr(self.state, "model_id", "qwen3:14b")))
         except ValueError:
-            current_id = "qwen3:4b"
+            current_id = "qwen3:14b"
         self.model.setCurrentIndex(max(0, self.model.findData(current_id)))
         self.model.setAccessibleName("Local Qwen model")
         self.endpoint.setToolTip(

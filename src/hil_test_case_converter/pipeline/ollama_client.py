@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -13,13 +14,91 @@ from urllib.parse import urlparse
 JsonObject = dict[str, Any]
 Transport = Callable[[str, str, JsonObject | None, float], Mapping[str, Any]]
 
+_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
+
 
 class OllamaError(RuntimeError):
     """Raised when the local Ollama API cannot complete a request."""
 
+    def __init__(self, message: str, *, raw_response: str = "") -> None:
+        super().__init__(message)
+        self.raw_response = raw_response
+
 
 class OllamaCancelled(OllamaError):
     """Raised when a running chat request is cancelled by the user."""
+
+
+def _excerpt(raw: str, limit: int = 2000) -> str:
+    text = str(raw or "")
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1] + "…"
+
+
+def _extract_balanced_object(text: str) -> str | None:
+    start = text.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    in_string = False
+    escape = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if in_string:
+            if escape:
+                escape = False
+            elif char == "\\":
+                escape = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : index + 1]
+    return None
+
+
+def loads_model_json(raw: str) -> JsonObject:
+    """Parse model chat content, tolerating markdown fences / leading prose."""
+
+    text = str(raw or "").strip()
+    if not text:
+        raise OllamaError("Model returned an empty streamed response")
+
+    candidates: list[str] = [text]
+    fenced = _FENCE_RE.search(text)
+    if fenced:
+        candidates.append(fenced.group(1).strip())
+    extracted = _extract_balanced_object(text)
+    if extracted:
+        candidates.append(extracted)
+
+    seen: set[str] = set()
+    for candidate in candidates:
+        if not candidate or candidate in seen:
+            continue
+        seen.add(candidate)
+        try:
+            decoded = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(decoded, dict):
+            return decoded
+        raise OllamaError(
+            "Model returned an unexpected JSON shape",
+            raw_response=_excerpt(text),
+        )
+
+    raise OllamaError(
+        "Model returned text that was not valid JSON",
+        raw_response=_excerpt(text),
+    )
 
 
 def _loopback_endpoint(endpoint: str) -> str:
@@ -74,7 +153,8 @@ class PipelineOllamaClient:
     """Synchronous Ollama client used by the CLI and live GUI conversion."""
 
     DEFAULT_ENDPOINT = "http://127.0.0.1:11434"
-    DEFAULT_MODEL_ID = "qwen3:4b"
+    # 14B is the stable supervised-demo default; 4B is faster but flakier on JSON.
+    DEFAULT_MODEL_ID = "qwen3:14b"
 
     def __init__(
         self,
@@ -262,15 +342,7 @@ class PipelineOllamaClient:
             raise OllamaCancelled("Conversion cancelled during live Qwen generation")
 
         raw = "".join(chunks)
-        if not raw.strip():
-            raise OllamaError("Model returned an empty streamed response")
-        try:
-            decoded = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise OllamaError("Model returned text that was not valid JSON") from exc
-        if not isinstance(decoded, dict):
-            raise OllamaError("Model returned an unexpected JSON shape")
-        return decoded
+        return loads_model_json(raw)
 
     def _payload(
         self,
@@ -307,11 +379,4 @@ class PipelineOllamaClient:
         content: Any = message.get("content", "") if isinstance(message, Mapping) else ""
         if isinstance(content, Mapping):
             return dict(content)
-        raw = str(content)
-        try:
-            decoded = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise OllamaError("Model returned text that was not valid JSON") from exc
-        if not isinstance(decoded, dict):
-            raise OllamaError("Model returned an unexpected JSON shape")
-        return decoded
+        return loads_model_json(str(content))

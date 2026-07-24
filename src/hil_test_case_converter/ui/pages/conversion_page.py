@@ -349,8 +349,8 @@ class ConversionPage(QWidget):
             self.state.documents_changed.connect(self.refresh)
         if hasattr(self.state, "model_status_changed"):
             self.state.model_status_changed.connect(self.refresh)
-        if hasattr(self.state, "state_changed"):
-            self.state.state_changed.connect(self.refresh)
+        # Intentionally not connected to state_changed — progress/workflow/model
+        # signals already cover Convert UI updates without full-page refresh storms.
 
     def _start(self) -> None:
         if getattr(self.state, "is_running", False):
@@ -393,7 +393,17 @@ class ConversionPage(QWidget):
                 self.run_state_label.setText(f"{stage_text} · converting")
         elif completed or progress >= 100:
             total = float(getattr(self.state, "conversion_total_seconds", elapsed) or elapsed)
-            self.run_state_label.setText(f"Complete · {total:.1f}s overall")
+            failed = int(getattr(self.state, "conversion_failure_count", 0) or 0)
+            succeeded = int(
+                (getattr(self.state, "compliance_summary", {}) or {}).get("case_count", 0)
+                or 0
+            )
+            if failed:
+                self.run_state_label.setText(
+                    f"Finished · {succeeded} succeeded · {failed} failed · {total:.1f}s"
+                )
+            else:
+                self.run_state_label.setText(f"Complete · {succeeded} succeeded · {total:.1f}s")
         elif "cancel" in stage_text.lower():
             self.run_state_label.setText("Cancelled")
         else:
@@ -402,6 +412,8 @@ class ConversionPage(QWidget):
         self.start_button.setText(
             "Restart conversion" if (completed or progress >= 100) else "Start conversion"
         )
+        # Review stays available after a finished run so operators can inspect
+        # partial output; Export still blocks when failures remain.
         self.review_button.setVisible((completed or progress >= 100) and not running)
         self.cancel_button.setEnabled(running)
         self._update_timing_badges()
@@ -483,13 +495,25 @@ class ConversionPage(QWidget):
         elif completed and not blocking_reasons:
             summary = getattr(self.state, "compliance_summary", {}) or {}
             total = float(getattr(self.state, "conversion_total_seconds", 0.0) or 0.0)
-            self.preflight_badge.set_status(
-                "success",
-                f"Complete · {int(summary.get('case_count', 0))} cases · {total:.1f}s",
-            )
-            self.preflight_badge.setToolTip(
-                "Live Qwen finished. Open Review to verify company-standard TC2 steps."
-            )
+            succeeded = int(summary.get("case_count", 0) or 0)
+            failed = int(getattr(self.state, "conversion_failure_count", 0) or 0)
+            if failed:
+                self.preflight_badge.set_status(
+                    "danger" if succeeded == 0 else "warning",
+                    f"{succeeded} succeeded · {failed} failed · {total:.1f}s",
+                )
+                self.preflight_badge.setToolTip(
+                    "One or more cases failed. Open Review for any succeeded steps; "
+                    "Export stays blocked until failures are cleared by a clean Convert."
+                )
+            else:
+                self.preflight_badge.set_status(
+                    "success",
+                    f"Complete · {succeeded} succeeded · {total:.1f}s",
+                )
+                self.preflight_badge.setToolTip(
+                    "Live Qwen finished. Open Review to verify company-standard TC2 steps."
+                )
         elif blocking_reasons:
             self.preflight_badge.set_status(
                 "danger",
@@ -620,13 +644,22 @@ class ConversionPage(QWidget):
         for event in getattr(self.state, "activity_events", []):
             self._append_event(event)
 
+    @staticmethod
+    def _format_local_time(timestamp: Any) -> str:
+        """Show the operator's local wall clock (not UTC, not elapsed duration)."""
+
+        if not hasattr(timestamp, "strftime"):
+            return str(timestamp)
+        try:
+            # Aware UTC → local; naive values are treated as local already.
+            local = timestamp.astimezone() if timestamp.tzinfo is not None else timestamp
+            return local.strftime("%H:%M:%S")
+        except (OSError, TypeError, ValueError):
+            return timestamp.strftime("%H:%M:%S")
+
     def _append_event(self, event: Any) -> None:
-        timestamp = getattr(event, "timestamp", datetime.now())
-        time_text = (
-            timestamp.strftime("%H:%M:%S")
-            if hasattr(timestamp, "strftime")
-            else str(timestamp)
-        )
+        timestamp = getattr(event, "timestamp", datetime.now().astimezone())
+        time_text = self._format_local_time(timestamp)
         severity = _value(
             getattr(event, "severity", getattr(event, "level", "Info"))
         ).replace("_", " ").title()

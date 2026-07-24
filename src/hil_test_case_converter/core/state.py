@@ -171,8 +171,8 @@ class AppState(QObject):
         self.is_running = False
         self.elapsed_seconds = 0
         self.model_status = ModelStatus.READY
-        self.model_name = "Qwen3 4B"
-        self.model_id = "qwen3:4b"
+        self.model_name = "Qwen3 14B Q4_K_M"
+        self.model_id = "qwen3:14b"
         self.model_endpoint = "http://127.0.0.1:11434"
         self.model_provider = "Ollama"
         self.model_runtime_version = ""
@@ -326,8 +326,14 @@ class AppState(QObject):
         reasons = list(self.export_configuration_blockers)
         if self.is_running:
             reasons.append("Wait for the current conversion to finish or cancel it.")
-        if any(issue.blocking for issue in self.issues):
-            reasons.append("Resolve all critical and review-required findings.")
+        # Only CRITICAL findings block Export. REVIEW_REQUIRED stays visible in
+        # Review for human judgment — otherwise a clean Convert with naming nits
+        # could trap an investor demo with steps but no Export.
+        if any(
+            (not issue.resolved and issue.severity is ValidationSeverity.CRITICAL)
+            for issue in self.issues
+        ):
+            reasons.append("Resolve all critical findings before export.")
         return tuple(reasons)
 
     def set_conversion_completed(self, completed: bool) -> None:
@@ -504,10 +510,37 @@ class AppState(QObject):
         row_numbers: Iterable[int],
         *,
         mode: str = "selected",
+        worksheet: str | None = None,
     ) -> None:
-        selected = set(row_numbers)
+        """Select cases by Excel row number, optionally limited to one sheet.
+
+        BMS workbooks reuse the same Excel row numbers on every procedure sheet
+        (row 12 is case 001 on Impact Response, SOC, SOH, …). Without a sheet
+        scope, a range like 12–13 would select ~22 cases instead of 2.
+        """
+
+        selected = {int(value) for value in row_numbers}
         for row in self.source_rows:
-            row.selected = row.row_number in selected
+            if worksheet is not None and str(getattr(row, "worksheet", "")) != worksheet:
+                row.selected = False
+                continue
+            row.selected = int(getattr(row, "row_number", -1)) in selected
+        self.source_selection_mode = mode
+        self.source_rows_changed.emit()
+        self.state_changed.emit()
+        self._emit_eligibility_if_changed()
+
+    def set_selected_case_ids(
+        self,
+        case_ids: Iterable[str],
+        *,
+        mode: str = "highlighted",
+    ) -> None:
+        """Select cases by stable test-case id (safe across multi-sheet BMS)."""
+
+        selected = {str(value) for value in case_ids if str(value)}
+        for row in self.source_rows:
+            row.selected = str(getattr(row, "test_case_id", "")) in selected
         self.source_selection_mode = mode
         self.source_rows_changed.emit()
         self.state_changed.emit()

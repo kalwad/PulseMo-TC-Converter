@@ -167,21 +167,65 @@ class ThemeManager(QObject):
             self.accent = QColor(accent).name().upper()
 
         effective = self.effective_mode
+        tokens = self.tokens
         app_font = QFont(self._font_family, 12)
         app_font.setStyleHint(QFont.StyleHint.SansSerif)
         self._app.setFont(app_font)
+        # Override qdarktheme's default dark canvas (#202124 cold grey) with our
+        # Pulsemo near-black / light surfaces — additional_qss alone does not
+        # cover every inherited panel/table/input background.
         qdarktheme.setup_theme(
             effective,
-            custom_colors={"primary": self.accent},
-            additional_qss=self._build_qss(self.tokens, self.accent, self._font_family),
+            custom_colors={
+                "primary": self.accent,
+                "[dark]": {
+                    # Replace qdarktheme default #202124 cold grey canvas.
+                    "background": DARK_TOKENS.background,
+                    "background>panel": DARK_TOKENS.surface,
+                    "background>table": DARK_TOKENS.surface,
+                    "background>textarea": DARK_TOKENS.surface,
+                    "background>popup": DARK_TOKENS.surface_raised,
+                    "background>title": DARK_TOKENS.background,
+                    "foreground": DARK_TOKENS.text,
+                    "border": DARK_TOKENS.border_strong,
+                    "input.background": DARK_TOKENS.surface_alt,
+                    "statusBar.background": DARK_TOKENS.surface,
+                    "toolbar.background": DARK_TOKENS.surface,
+                    "tableSectionHeader.background": DARK_TOKENS.surface_alt,
+                    "primary": self.accent,
+                },
+                "[light]": {
+                    "background": LIGHT_TOKENS.background,
+                    "background>panel": LIGHT_TOKENS.surface,
+                    "background>table": LIGHT_TOKENS.surface,
+                    "background>textarea": LIGHT_TOKENS.surface,
+                    "background>popup": LIGHT_TOKENS.surface_raised,
+                    "background>title": LIGHT_TOKENS.background,
+                    "foreground": LIGHT_TOKENS.text,
+                    "border": LIGHT_TOKENS.border_strong,
+                    "input.background": LIGHT_TOKENS.surface_alt,
+                    "statusBar.background": LIGHT_TOKENS.surface,
+                    "toolbar.background": LIGHT_TOKENS.surface,
+                    "tableSectionHeader.background": LIGHT_TOKENS.surface_alt,
+                    "primary": self.accent,
+                },
+            },
+            additional_qss=self._build_qss(tokens, self.accent, self._font_family),
         )
         self._settings.setValue("appearance/theme", self.mode)
         self._settings.setValue("appearance/accent", self.accent)
 
         palette = self._app.palette()
+        palette.setColor(QPalette.ColorRole.Window, QColor(tokens.background))
+        palette.setColor(QPalette.ColorRole.Base, QColor(tokens.surface))
+        palette.setColor(QPalette.ColorRole.AlternateBase, QColor(tokens.surface_alt))
+        palette.setColor(QPalette.ColorRole.WindowText, QColor(tokens.text))
+        palette.setColor(QPalette.ColorRole.Text, QColor(tokens.text))
+        palette.setColor(QPalette.ColorRole.Button, QColor(tokens.surface))
+        palette.setColor(QPalette.ColorRole.ButtonText, QColor(tokens.text))
         palette.setColor(QPalette.ColorRole.Link, QColor(self.accent))
         palette.setColor(QPalette.ColorRole.Highlight, QColor(self.accent))
-        palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(self.tokens.text_faint))
+        palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(tokens.text_faint))
         self._app.setPalette(palette)
         self._sync_windows_chrome(effective == "dark")
         self.changed.emit(self.mode, self.accent)
@@ -218,11 +262,18 @@ class ThemeManager(QObject):
         }}
         QWidget {{
             font-size: 12.5px;
+            color: {t.text};
         }}
         QMainWindow, QWidget#appRoot, QWidget[role="page"],
-        QWidget[role="pageCanvas"], QWidget[page="true"] {{
+        QWidget[role="pageCanvas"], QWidget[page="true"],
+        QStackedWidget {{
             background-color: {t.background};
             color: {t.text};
+        }}
+        QTabWidget::pane {{
+            background-color: {t.background};
+            border: 1px solid {t.border};
+            border-radius: 8px;
         }}
         QDialog#productGuideDialog {{
             background-color: {t.background};

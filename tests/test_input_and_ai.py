@@ -3,6 +3,27 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 
 from hil_test_case_converter.core import DocumentStatus, ModelStatus
+from hil_test_case_converter.core.state import AppState
+
+
+def test_bms_row_range_is_scoped_to_one_sheet() -> None:
+    """Excel row 12 exists on every BMS sheet — selection must not cross sheets."""
+
+    state = AppState(use_gold_workspace=True)
+    assert state.workspace_mode == "bms"
+
+    state.set_selected_rows(range(12, 14), mode="range", worksheet="Impact Response")
+    selected = [row for row in state.source_rows if row.selected]
+    assert len(selected) == 2
+    assert {row.test_case_id for row in selected} == {
+        "TC_ImpactResponse_001",
+        "TC_ImpactResponse_002",
+    }
+
+    state.set_selected_rows(range(12, 13), mode="range", worksheet="Impact Response")
+    selected = [row for row in state.source_rows if row.selected]
+    assert len(selected) == 1
+    assert selected[0].test_case_id == "TC_ImpactResponse_001"
 
 
 def test_input_range_selection_updates_shared_state_and_preflight(
