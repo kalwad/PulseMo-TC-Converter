@@ -93,31 +93,23 @@ ollama pull qwen3:4b
 
 ### 2. Open the GUI (every time)
 
-Start Ollama in one terminal, then launch Conversion Studio in another.
+Ollama must already be running (or start it once with `ollama serve`).
+From the repo folder:
 
 **macOS / Linux:**
 
 ```bash
-# Terminal A — keep this running
-ollama serve
-
-# Terminal B — opens the Conversion Studio window
-cd /path/to/TestCaseConversion
-source .venv/bin/activate
-python -m hil_test_case_converter
+./run
 ```
 
-**Windows PowerShell:**
+**Windows:**
 
 ```powershell
-# Terminal A — keep this running
-ollama serve
-
-# Terminal B — opens the Conversion Studio window
-cd C:\path\to\TestCaseConversion
-.\.venv\Scripts\Activate.ps1
-python -m hil_test_case_converter
+.\run.cmd
 ```
+
+That’s it — the script uses `.venv` automatically.  
+(After `pip install -e ".[dev]"`, you can also type `studio` from an activated venv.)
 
 If the window does not appear, make sure you are **not** setting `QT_QPA_PLATFORM=offscreen`
 (that mode is for automated tests only).
@@ -153,7 +145,7 @@ Talking points:
 
 | Mode | How you get it | Behavior |
 |------|----------------|----------|
-| **BMS Mode** (default app) | `python -m hil_test_case_converter` | Live workbook → Qwen → TC2 write |
+| **BMS Mode** (default app) | `./run` | Live workbook → Qwen → TC2 write |
 | **Demo Mode** | Tests / `create_application(use_gold_workspace=False)` | Sample data; simulated export |
 
 If the BMS workbook **fails to load**, the app stays in BMS Mode and **blocks
@@ -386,6 +378,6 @@ model licenses with legal before redistribution.
 
 ## Repository
 
-- App entry: `python -m hil_test_case_converter`
+- App entry: `./run` (or `studio` / `python -m hil_test_case_converter`)
 - Package: `hil-test-case-converter` (`pyproject.toml`)
 - Remote: `https://github.com/kalwad/PulseMo-TC-Converter.git`

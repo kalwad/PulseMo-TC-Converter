@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Open Conversion Studio (Pulsemo).
+# Usage from the repo root:  ./run
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT"
+
+if [[ -x "$ROOT/.venv/bin/python" ]]; then
+  PY="$ROOT/.venv/bin/python"
+elif command -v python3.11 >/dev/null 2>&1; then
+  PY="python3.11"
+else
+  echo "No .venv found. Create one first:" >&2
+  echo "  python3.11 -m venv .venv && source .venv/bin/activate && python -m pip install -e \".[dev]\"" >&2
+  exit 1
+fi
+
+# GUI needs a real display — never force offscreen here.
+unset QT_QPA_PLATFORM || true
+exec "$PY" -m hil_test_case_converter "$@"
