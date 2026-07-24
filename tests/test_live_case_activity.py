@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from hil_test_case_converter.core.services import DemoWorkflowService
+from hil_test_case_converter.core.services import WorkflowService
 from hil_test_case_converter.core.state import AppState
 
 
 def test_live_progress_logs_each_case_as_it_completes() -> None:
-    state = AppState(use_gold_workspace=False)
+    state = AppState(use_bms_workspace=False)
     state.workspace_mode = "bms"
     state.conversion_case_timings = []
-    service = DemoWorkflowService(
+    service = WorkflowService(
         state,
-        clock=lambda: datetime(2026, 7, 24, 12, 0, tzinfo=timezone.utc),
+        clock=lambda: datetime(2026, 7, 24, 12, 0, tzinfo=UTC),
     )
     before = len(state.activity_events)
 

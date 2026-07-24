@@ -22,7 +22,7 @@ requires_local_workbooks = pytest.mark.skipif(
 def test_bms_row_range_is_scoped_to_one_sheet() -> None:
     """Excel row 12 exists on every BMS sheet — selection must not cross sheets."""
 
-    state = AppState(use_gold_workspace=True)
+    state = AppState(use_bms_workspace=True)
     assert state.workspace_mode == "bms"
 
     state.set_selected_rows(range(12, 14), mode="range", worksheet="Impact Response")

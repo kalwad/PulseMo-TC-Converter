@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QSettings, QUrl, Qt
+from PySide6.QtCore import QSettings, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QColorDialog,
@@ -54,13 +54,19 @@ class SettingsPage(ScrollPage):
         self.tabs.setAccessibleName(
             "Appearance, local AI connection, and license information"
         )
+        # Long labels + expanding tabs were eliding to "Appearance & worksp…".
+        tab_bar = self.tabs.tabBar()
+        tab_bar.setObjectName("settingsTabBar")
+        tab_bar.setExpanding(False)
+        tab_bar.setElideMode(Qt.TextElideMode.ElideNone)
+        tab_bar.setUsesScrollButtons(False)
         self.content_layout.addWidget(self.tabs)
 
         general = QWidget()
         general_layout = QVBoxLayout(general)
         general_layout.setContentsMargins(12, 14, 12, 14)
         general_layout.setSpacing(16)
-        self.tabs.addTab(general, "Appearance && workspace")
+        self.tabs.addTab(general, "Appearance")
 
         appearance = Card(margins=(18, 16, 18, 16), spacing=13)
         title = QHBoxLayout()
@@ -158,7 +164,7 @@ class SettingsPage(ScrollPage):
         environment_layout = QVBoxLayout(environment)
         environment_layout.setContentsMargins(12, 14, 12, 14)
         environment_layout.setSpacing(16)
-        self.tabs.addTab(environment, "AI && paths")
+        self.tabs.addTab(environment, "Local AI")
 
         paths = Card(margins=(18, 16, 18, 16), spacing=12)
         paths_title = QHBoxLayout()
@@ -220,6 +226,7 @@ class SettingsPage(ScrollPage):
         )
         self.endpoint.setAccessibleName("Local Ollama endpoint")
         self.model = QComboBox()
+        self.model.setObjectName("settingsModelCombo")
         from hil_test_case_converter.core.model_profiles import (
             APPROVED_MODEL_PROFILES,
             resolve_model_id,
@@ -253,6 +260,7 @@ class SettingsPage(ScrollPage):
             "primary",
             icon=themed_icon("fa6s.plug-circle-check", "#FFFFFF"),
         )
+        self.save_ai.setObjectName("settingsSaveAiButton")
         self.save_ai.setToolTip(
             "Saves this local connection and verifies the Ollama runtime and model."
         )
@@ -280,7 +288,7 @@ class SettingsPage(ScrollPage):
         about_layout = QVBoxLayout(about)
         about_layout.setContentsMargins(12, 14, 12, 14)
         about_layout.setSpacing(16)
-        self.tabs.addTab(about, "About && licenses")
+        self.tabs.addTab(about, "About")
 
         from hil_test_case_converter import __version__
         from hil_test_case_converter.ui.components import pulsemo_logo_pixmap
@@ -342,6 +350,9 @@ class SettingsPage(ScrollPage):
 
         self.theme_combo.currentIndexChanged.connect(self._theme_changed)
         self.state.state_changed.connect(self._refresh_ai_connection)
+        self.state.model_status_changed.connect(self._refresh_ai_connection)
+        self.model.currentIndexChanged.connect(self._refresh_ai_connection)
+        self.endpoint.textChanged.connect(self._refresh_ai_connection)
         self._refresh_accent_buttons()
         self._refresh_ai_connection()
 
@@ -415,27 +426,68 @@ class SettingsPage(ScrollPage):
         self.settings.setValue("model/id", model_id)
         self.settings.sync()
         self._emit_toast("Local AI connection saved; checking Ollama…", "info")
+        self._refresh_ai_connection()
+
+    def _selection_matches_active(self) -> bool:
+        """True when the form matches the live model already applied in AppState."""
+
+        from hil_test_case_converter.core.model_profiles import resolve_model_id
+
+        try:
+            selected = resolve_model_id(str(self.model.currentData() or ""))
+        except ValueError:
+            return False
+        endpoint = self.endpoint.text().strip()
+        active_id = str(getattr(self.state, "model_id", "") or "")
+        active_endpoint = str(getattr(self.state, "model_endpoint", "") or "").strip()
+        try:
+            active_id = resolve_model_id(active_id)
+        except ValueError:
+            pass
+        return selected == active_id and endpoint == active_endpoint
 
     def _refresh_ai_connection(self) -> None:
         if not hasattr(self, "runtime_badge"):
             return
+        if not self._selection_matches_active():
+            self.runtime_badge.set_status("warning", "Save and check")
+            self.runtime_badge.setToolTip(
+                "This selection is not active yet. Click Save and check to apply it."
+            )
+            self.runtime_badge.setAccessibleName("Model selection not saved")
+            return
+
         status = str(
             getattr(
                 getattr(self.state, "model_status", ""),
                 "value",
                 getattr(self.state, "model_status", ""),
             )
-        ).upper()
+        )
+        status_key = status.upper()
         style = (
             "success"
-            if status in {"READY", "RUNNING"}
+            if status_key in {"READY", "RUNNING"}
             else "info"
-            if status == "CHECKING"
+            if status_key == "CHECKING"
             else "warning"
-            if status == "STOPPED"
+            if status_key in {"STOPPED", "UPDATING"}
             else "danger"
         )
-        self.runtime_badge.set_status(style, status or "UNKNOWN")
+        label = status if status else "Unknown"
+        # Prefer the friendly Ready label when the active model is confirmed.
+        if status_key == "READY":
+            label = "Ready"
+        elif status_key == "RUNNING":
+            label = "Running"
+        elif status_key == "CHECKING":
+            label = "Checking"
+        self.runtime_badge.set_status(style, label)
+        active = str(getattr(self.state, "model_id", "") or "")
+        self.runtime_badge.setToolTip(
+            f"Active model: {active}" if active else "Local Ollama connection status."
+        )
+        self.runtime_badge.setAccessibleName(f"Local AI status: {label}")
 
     def _emit_toast(self, message: str, level: str) -> None:
         signal = getattr(self.state, "toast_requested", None)

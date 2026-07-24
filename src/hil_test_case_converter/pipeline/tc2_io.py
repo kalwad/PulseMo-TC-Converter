@@ -46,11 +46,11 @@ def _read_block_from_rows(
     for offset in range(DEFAULT_MAX_STEPS):
         column = _FIRST_STEP_INDEX + offset
 
-        def cell_at(row_offset: int) -> str:
+        def cell_at(row_offset: int, _column: int = column) -> str:
             row_index = start_index + row_offset
             if row_index >= len(rows):
                 return ""
-            return _cell_str(_row_value(rows[row_index], column))
+            return _cell_str(_row_value(rows[row_index], _column))
 
         function = cell_at(1)
         if not function:

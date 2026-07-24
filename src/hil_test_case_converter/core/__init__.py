@@ -33,12 +33,12 @@ from .ollama_service import (
 )
 from .services import (
     ConversionService,
-    DemoWorkflowService,
     ExportService,
     ModelService,
     RagService,
     ValidationService,
     WorkbookService,
+    WorkflowService,
 )
 from .state import AppState
 
@@ -53,7 +53,7 @@ __all__ = [
     "DEMO_WORKBOOK_NAME",
     "DEMO_WORKSHEET_NAME",
     "DemoFixture",
-    "DemoWorkflowService",
+    "WorkflowService",
     "DocumentRecord",
     "DocumentStatus",
     "EvidenceItem",

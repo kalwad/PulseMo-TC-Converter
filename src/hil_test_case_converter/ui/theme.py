@@ -239,8 +239,6 @@ class ThemeManager(QObject):
 
     @staticmethod
     def _build_qss(t: ThemeTokens, accent: str, font_family: str) -> str:
-        accent_hover = QColor(accent).lighter(110).name()
-        accent_pressed = QColor(accent).darker(114).name()
         accent_soft = QColor(accent)
         accent_soft.setAlpha(22)
         accent_soft_rgba = (
@@ -674,6 +672,12 @@ class ThemeManager(QObject):
             color: {t.text};
             background-color: {t.surface_alt};
             border-color: {t.border};
+        }}
+        QPushButton[role="ghost"]:focus,
+        QPushButton[role="compact"]:focus {{
+            color: {t.text};
+            background-color: {t.surface_alt};
+            border: 1px solid {t.border};
         }}
         QPushButton[role="headerAction"] {{
             color: {t.text};

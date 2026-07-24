@@ -3,7 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSettings
 
 from hil_test_case_converter import __version__
-from hil_test_case_converter.app import APPLICATION_NAME, ORGANIZATION_NAME
+from hil_test_case_converter.app import APPLICATION_NAME, ORGANIZATION_NAME, create_application
 from hil_test_case_converter.ui.theme import ThemeManager
 
 EXPECTED_ROUTES = [
@@ -17,6 +17,37 @@ EXPECTED_ROUTES = [
     "export",
     "settings",
 ]
+
+# Shipping BMS shell omits experimental AI & Knowledge unless opted in.
+SHIPPING_ROUTES = [route for route in EXPECTED_ROUTES if route != "ai_rag"]
+
+
+def test_shipping_bms_shell_hides_ai_rag_by_default(qtbot, tmp_path) -> None:
+    settings_path = tmp_path / "shipping-shell.ini"
+    settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
+    settings.clear()
+    settings.sync()
+
+    app, window = create_application(
+        ["hil-test-case-converter-shipping"],
+        settings=settings,
+        enable_live_model=False,
+        use_bms_workspace=True,
+    )
+    window.show()
+    qtbot.addWidget(window)
+    qtbot.wait(1)
+
+    try:
+        assert list(window.pages) == SHIPPING_ROUTES
+        assert "ai_rag" not in window._nav_buttons
+        assert not window.navigate("AI & RAG")
+        assert window.current_route == "dashboard"
+    finally:
+        window.workflow_service.timer.stop()
+        window.close()
+        settings.sync()
+        assert app is not None
 
 
 def test_application_starts_with_complete_demo_workspace(application_harness) -> None:

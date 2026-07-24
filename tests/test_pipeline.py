@@ -120,7 +120,7 @@ def test_load_selected_cases_fails_loud_on_missing_ids() -> None:
 
 
 def test_bms_workspace_has_no_fake_history() -> None:
-    from hil_test_case_converter.core.gold_workspace import build_bms_workspace
+    from hil_test_case_converter.core.bms_workspace import build_bms_workspace
 
     fixture, _format_steps, _blocks = build_bms_workspace()
     assert fixture.documents == []

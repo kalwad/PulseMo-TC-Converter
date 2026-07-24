@@ -1,20 +1,58 @@
 #!/usr/bin/env bash
 # Open Conversion Studio (Pulsemo).
 # Usage from the repo root:  ./run
+#
+# First launch creates .venv and installs the app if needed.
+# Still required separately: Python 3.11, Ollama + a pulled model, BMS/TC2 workbooks.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
-if [[ -x "$ROOT/.venv/bin/python" ]]; then
-  PY="$ROOT/.venv/bin/python"
-elif command -v python3.11 >/dev/null 2>&1; then
-  PY="python3.11"
-else
-  echo "No .venv found. Create one first:" >&2
-  echo "  python3.11 -m venv .venv && source .venv/bin/activate && python -m pip install -e \".[dev]\"" >&2
-  exit 1
+pick_python() {
+  if [[ -x "$ROOT/.venv/bin/python" ]]; then
+    echo "$ROOT/.venv/bin/python"
+    return 0
+  fi
+  if command -v python3.11 >/dev/null 2>&1; then
+    echo "python3.11"
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    local ver
+    ver="$(python3 -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")' 2>/dev/null || true)"
+    if [[ "$ver" == "3.11" ]]; then
+      echo "python3"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+ensure_venv() {
+  if [[ -x "$ROOT/.venv/bin/python" ]]; then
+    return 0
+  fi
+  local bootstrap
+  if ! bootstrap="$(pick_python)"; then
+    echo "Python 3.11 is required for first-time setup." >&2
+    echo "Install it, then run ./run again." >&2
+    exit 1
+  fi
+  echo "First launch: creating .venv and installing Conversion Studio…"
+  "$bootstrap" -m venv "$ROOT/.venv"
+  "$ROOT/.venv/bin/python" -m pip install --upgrade pip
+  "$ROOT/.venv/bin/python" -m pip install -e "$ROOT"
+  echo "Install complete."
+}
+
+ensure_venv
+
+# Prefer the package entry; fall back to editable install if missing.
+if ! "$ROOT/.venv/bin/python" -c "import hil_test_case_converter" >/dev/null 2>&1; then
+  echo "Package missing in .venv — reinstalling…"
+  "$ROOT/.venv/bin/python" -m pip install -e "$ROOT"
 fi
 
 # GUI needs a real display — never force offscreen here.
 unset QT_QPA_PLATFORM || true
-exec "$PY" -m hil_test_case_converter "$@"
+exec "$ROOT/.venv/bin/python" -m hil_test_case_converter "$@"

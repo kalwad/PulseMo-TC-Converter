@@ -1,22 +1,27 @@
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Sequence
 
 from PySide6.QtCore import QCoreApplication, QSettings, Qt, QTimer
 from PySide6.QtWidgets import QApplication
 
+from . import __version__
 from .core.logging_setup import configure_logging
 from .core.ollama_service import OllamaClient, OllamaModelService
-from .core.services import DemoWorkflowService
+from .core.services import WorkflowService
 from .core.state import AppState
 from .ui.components import build_app_icon
 from .ui.main_window import MainWindow
 from .ui.theme import ThemeManager
-from . import __version__
 
 ORGANIZATION_NAME = "Pulsemo"
 APPLICATION_NAME = "Conversion Studio"
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def create_application(
@@ -24,9 +29,14 @@ def create_application(
     *,
     settings: QSettings | None = None,
     enable_live_model: bool = True,
-    use_gold_workspace: bool = False,
+    use_bms_workspace: bool = False,
+    include_ai_rag: bool | None = None,
 ) -> tuple[QApplication, MainWindow]:
-    """Create the application graph without starting the event loop."""
+    """Create the application graph without starting the event loop.
+
+    ``include_ai_rag`` defaults to False for shipping. Pass True or set
+    ``HIL_ENABLE_AI_RAG=1`` to show the experimental AI & Knowledge page.
+    """
 
     configure_logging()
     QCoreApplication.setOrganizationName(ORGANIZATION_NAME)
@@ -47,7 +57,7 @@ def create_application(
     app_settings = settings or QSettings()
     theme_manager = ThemeManager(app, app_settings)
     theme_manager.apply()
-    state = AppState(use_gold_workspace=use_gold_workspace)
+    state = AppState(use_bms_workspace=use_bms_workspace)
     model_service: OllamaModelService | None = None
     if enable_live_model:
         endpoint = str(
@@ -88,8 +98,16 @@ def create_application(
 
         state.model_id = client.model_id
         state.model_name = DISPLAY_NAME_BY_MODEL_ID.get(client.model_id, client.model_id)
-    service = DemoWorkflowService(state, model_service=model_service)
-    window = MainWindow(state, service, theme_manager, app_settings)
+    service = WorkflowService(state, model_service=model_service)
+    if include_ai_rag is None:
+        include_ai_rag = _env_flag("HIL_ENABLE_AI_RAG")
+    window = MainWindow(
+        state,
+        service,
+        theme_manager,
+        app_settings,
+        include_ai_rag=include_ai_rag,
+    )
 
     # Keep the graph discoverable for tests and future application integrations.
     window.app_state = state
@@ -102,7 +120,7 @@ def create_application(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    app, window = create_application(argv, use_gold_workspace=True)
+    app, window = create_application(argv, use_bms_workspace=True)
     window.show()
     return app.exec()
 

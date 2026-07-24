@@ -59,38 +59,39 @@ Conversion Studio is a PySide6 desktop workflow:
 
 ## How to run the GUI
 
-Prerequisites:
-
-1. This project folder on your machine.
-2. **Python 3.11** and a one-time install (below).
-3. **[Ollama](https://ollama.com/)** installed, with a model pulled (for example `qwen3:4b`).
-4. The **required test input and output files** for this sample demo (place them in the project folder).
-
-### First-time setup
-
-**macOS / Linux**
+After the one-time prerequisites below, day-to-day launch is just:
 
 ```bash
-cd ~/TestCaseConversion
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[dev]"
+./run          # macOS / Linux
+.\run.cmd      # Windows
+```
+
+`./run` creates `.venv` and installs the app on first launch if needed.
+
+### Prerequisites (once per machine)
+
+1. **Python 3.11** on your PATH (`python3.11` / `py -3.11`).
+2. **[Ollama](https://ollama.com/)** installed and running, with a model pulled:
+
+```bash
 ollama pull qwen3:4b
 ```
 
-**Windows**
+3. The required **BMS + TC2 sample workbooks** in the project folder (not in git).
 
-```powershell
-cd C:\path\to\TestCaseConversion
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
-ollama pull qwen3:4b
+### Optional: developers / tests
+
+For pytest and lint tools, install the dev extras once:
+
+```bash
+./run   # ensures .venv exists
+.venv/bin/python -m pip install -e ".[dev]"   # macOS / Linux
+# or:  .venv\Scripts\python.exe -m pip install -e ".[dev]"   # Windows
 ```
 
-### Launch the application
+### Launch
 
-1. Ensure **Ollama is running** (Ollama app, or `ollama serve` in a terminal).
+1. Ensure **Ollama is running** (Ollama app, or `ollama serve`).
    If you see `address already in use`, Ollama is already running.
 2. From the project folder:
 
@@ -108,21 +109,21 @@ cd C:\path\to\TestCaseConversion
 .\run.cmd
 ```
 
-The Conversion Studio window should open. After setup, with the virtual
-environment activated, you can also run `studio`.
+The Conversion Studio window should open. With `.venv` active you can also run `studio`.
 
 ### Suggested first convert
 
-**Settings** → **Qwen3 4B** or **14B** → **Input** → Procedure sheet
-**Impact Response**, rows **12–12** → **Convert**. Per-case timing appears in
-the Run activity log as each case finishes.
+**Settings → Local AI** → choose **Qwen3 4B** or **14B** → **Save and check**
+(badge should show **Ready**) → **Input** → Procedure sheet **Impact Response**,
+rows **12–12** → **Convert**. Per-case timing appears in the Run activity log as
+each case finishes.
 
 ### Troubleshooting
 
 | Problem | Fix |
 |---------|-----|
 | `./run: command not found` / permission error | `chmod +x run`, then `./run` again |
-| `python: command not found` | Use `./run` (it uses `.venv`), or activate `.venv` first |
+| First launch asks for Python 3.11 | Install Python 3.11, then `./run` again (it builds `.venv`) |
 | Window does not appear | Do not set `QT_QPA_PLATFORM=offscreen` (tests only) |
 | Convert cannot connect | Start Ollama and ensure a model is pulled |
 | Workbook missing | Add the required sample demo input/output files to the project folder |
@@ -154,7 +155,11 @@ Notes:
 | Mode | How you get it | Behavior |
 |------|----------------|----------|
 | **BMS Mode** (default) | `./run` | Live workbook → Qwen → TC2 write |
-| **Demo Mode** | Tests / `create_application(use_gold_workspace=False)` | Sample data; simulated export |
+| **Demo Mode** | Tests / `create_application(use_bms_workspace=False)` | Sample data; simulated export |
+
+Optional: set `HIL_ENABLE_AI_RAG=1` (or pass `include_ai_rag=True`) to show the
+experimental **AI & Knowledge** page. Shipping defaults hide it; model endpoint
+and profile live under **Settings**.
 
 If the BMS workbook fails to load, the application stays in BMS Mode and blocks
 Convert. It does not fall back to Demo Mode.
@@ -173,8 +178,9 @@ Primary workflow (left rail):
 | 4 | **Review** | Inspect proposed TC2 steps |
 | 5 | **Export** | Write TC2 `.xlsx` |
 
-Supporting pages: Dashboard, Libraries, AI & Knowledge (shell — not productized
-RAG for BMS), Settings (theme, Ollama endpoint/model).
+Supporting pages: Dashboard, Libraries, Settings (theme, Ollama endpoint/model).
+The experimental **AI & Knowledge** page is hidden in the shipping shell (opt-in
+via `HIL_ENABLE_AI_RAG=1`); it is not productized RAG for BMS.
 
 ---
 
@@ -274,7 +280,8 @@ Objective, Test Name Procedure, Acceptance Criteria.
 
 ## Packaging (Windows)
 
-See [packaging/windows/PACKAGING.md](packaging/windows/PACKAGING.md).
+See [packaging/windows/PACKAGING.md](packaging/windows/PACKAGING.md) and the
+ops checklist in [docs/RELEASE.md](docs/RELEASE.md).
 
 ```powershell
 .\packaging\windows\build_windows.ps1 -Clean
@@ -336,8 +343,8 @@ procedure correctness.
 6. Confirm audit JSON under `Documents/HIL Exports/audit/` and logs under
    `Documents/HIL Exports/logs/`.
 
-Stay on Input → Configure → Convert → Review → Export. Treat **AI & Knowledge**
-as not productized for BMS in this release.
+Stay on Input → Configure → Convert → Review → Export. Model connection and
+profile are configured under **Settings**.
 
 Workbook location is resolved from install/data paths (or `HIL_DATA_DIR`);
 there is no in-app file picker for alternate workbooks in this release.
@@ -349,6 +356,7 @@ there is no in-app file picker for alternate workbooks in this release.
 | Variable | Purpose |
 |----------|---------|
 | `HIL_DATA_DIR` | Override root for workbook search |
+| `HIL_ENABLE_AI_RAG` | Show experimental AI & Knowledge page (`1`/`true`/`yes`/`on`) |
 
 ---
 

@@ -414,9 +414,9 @@ class ExportPage(ScrollPage):
             self._output_options_changed()
 
     def _run_export(self) -> None:
-        self._simulate_export()
+        self._execute_export()
 
-    def _simulate_export(self) -> None:
+    def _execute_export(self) -> None:
         if not bool(getattr(self.state, "export_eligible", False)):
             self._emit_toast("Resolve the listed review or setup blockers first.", "warning")
             return
@@ -429,7 +429,7 @@ class ExportPage(ScrollPage):
             destination = str(Path(folder) / output_name)
         else:
             destination = str(PureWindowsPath(folder) / output_name)
-        if self.service.simulate_export(
+        if self.service.export_workbook(
             destination,
             include_compliance_report=bool(self.validation_report.isChecked()),
         ):

@@ -220,13 +220,13 @@ def test_export_filename_and_optional_report_controls_update_live_and_reset(
     export.output_name.clear()
     assert state.export_eligible
     assert not export.export_button.isEnabled()
-    export._simulate_export()
+    export._execute_export()
     assert not state.export_succeeded
     assert state.last_export_path == ""
 
     export.output_name.setText("Manager_Review.xlsx")
     assert export.export_button.isEnabled()
-    export._simulate_export()
+    export._execute_export()
     assert state.export_succeeded
     assert state.last_export_path.endswith("Manager_Review.xlsx")
 

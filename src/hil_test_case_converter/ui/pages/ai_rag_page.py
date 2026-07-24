@@ -268,12 +268,12 @@ class AiRagPage(QWidget):
             icon=themed_icon("fa6s.wand-magic-sparkles"),
         )
         self.analyze_button.setToolTip(
-            (
+            
                 "Optional local probe on selected BMS cases. Prefer Convert for full TC2 rewriting."
                 if bms_mode
                 else "Sends the selected normalized demo rows to the local Qwen model. "
                 "Uses up to 8 rows per run; no customer file is opened."
-            )
+            
         )
         self.analyze_button.clicked.connect(self._analyze_sample)
         sample_row.addWidget(self.analyze_button)
@@ -457,11 +457,11 @@ class AiRagPage(QWidget):
         heading = QHBoxLayout()
         title = make_label("Reference documents", "sectionTitle")
         title.setToolTip(
-            (
+            
                 "Document search / RAG is not productized for BMS conversion yet."
                 if bms_mode
                 else "These files provide terminology and rules for suggestions."
-            )
+            
         )
         title.setAccessibleDescription(title.toolTip())
         heading.addWidget(title)

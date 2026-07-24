@@ -8,11 +8,11 @@ import pytest
 
 from hil_test_case_converter.core import (
     AppState,
-    DemoWorkflowService,
     ModelStatus,
     OllamaClient,
     OllamaClientError,
     OllamaModelService,
+    WorkflowService,
     build_demo_fixture,
 )
 from hil_test_case_converter.core.model_profiles import (
@@ -192,7 +192,7 @@ def test_conversion_replaces_fixture_with_live_structured_result(qtbot) -> None:
 
     state = AppState()
     model_service = OllamaModelService(state, OllamaClient(transport=transport))
-    workflow = DemoWorkflowService(
+    workflow = WorkflowService(
         state,
         model_service=model_service,
         tick_interval_ms=100_000,

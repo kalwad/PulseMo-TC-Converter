@@ -1,4 +1,8 @@
-"""Background live Qwen conversion of selected BMS cases into TC2 steps."""
+"""Background live Qwen conversion of selected BMS cases into TC2 steps.
+
+``LiveConversionWorker`` runs off the UI thread (one case at a time), emits
+progress/finished, and does not own Review gates or Export writes.
+"""
 
 from __future__ import annotations
 

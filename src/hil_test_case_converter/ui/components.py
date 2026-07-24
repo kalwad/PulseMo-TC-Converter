@@ -14,7 +14,6 @@ from PySide6.QtGui import (
     QIcon,
     QPainter,
     QPainterPath,
-    QPen,
     QPixmap,
     QStandardItem,
     QStandardItemModel,
@@ -192,7 +191,7 @@ class WorkflowStepButton(QPushButton):
 
     STATE_ICONS = {
         "complete": ("fa6s.check", "#22C55E"),
-        "current": ("fa6s.spinner", "#00D6D8"),
+        "current": ("fa6s.circle-notch", "#00D6D8"),
         "attention": ("fa6s.triangle-exclamation", "#B7791F"),
         "ready": ("fa6s.arrow-right", "#00D6D8"),
         "locked": ("fa6s.lock", "#6E7C8E"),
@@ -214,6 +213,7 @@ class WorkflowStepButton(QPushButton):
         self.route = route
         self.state = "idle"
         self._compact = False
+        self._spin: Any | None = None
         self.setProperty("role", "workflowStep")
         self.setProperty("state", self.state)
         self.setCheckable(True)
@@ -231,11 +231,28 @@ class WorkflowStepButton(QPushButton):
             return
         self.state = normalized
         self.setProperty("state", normalized)
-        icon_name, color = self.STATE_ICONS[normalized]
-        self.setIcon(themed_icon(icon_name, color))
-        self.setIconSize(QSize(13, 13))
+        self._apply_state_icon()
         self._refresh_copy()
         repolish(self)
+
+    def _stop_spin(self) -> None:
+        spin = self._spin
+        self._spin = None
+        if spin is not None:
+            spin.stop()
+
+    def _apply_state_icon(self) -> None:
+        icon_name, color = self.STATE_ICONS[self.state]
+        if self.state == "current":
+            self._stop_spin()
+            # Smooth, continuous spinner while Convert (or any step) is active.
+            spin = qta.Spin(self, interval=18, step=12)
+            self._spin = spin
+            self.setIcon(qta.icon(icon_name, color=color, animation=spin))
+        else:
+            self._stop_spin()
+            self.setIcon(themed_icon(icon_name, color))
+        self.setIconSize(QSize(13, 13))
 
     def set_compact(self, compact: bool) -> None:
         compact = bool(compact)

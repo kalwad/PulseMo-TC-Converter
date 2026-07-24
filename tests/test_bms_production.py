@@ -57,7 +57,7 @@ def test_write_conversion_audit_roundtrip(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_bms_export_blocked_when_conversion_failures_present() -> None:
-    state = AppState(use_gold_workspace=False)
+    state = AppState(use_bms_workspace=False)
     state.workspace_mode = "bms"
     state.conversion_completed = True
     state.conversion_failure_count = 2

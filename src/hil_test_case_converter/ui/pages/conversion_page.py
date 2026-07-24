@@ -291,6 +291,7 @@ class ConversionPage(QWidget):
         header_layout.addWidget(self.log_count)
         clear = make_button("Clear view", "ghost")
         clear.setProperty("role", "compact")
+        clear.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         clear.setToolTip("Clears this table view only; the shared activity history is unchanged.")
         clear.clicked.connect(self._clear_log)
         header_layout.addWidget(clear)

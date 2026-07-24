@@ -396,7 +396,7 @@ class ConfigurationPage(QWidget):
         elif not function_count or not variable_count:
             message = "Enable an approved action and signal group in Libraries."
         elif not model_ready:
-            message = "Start local Qwen on AI & Knowledge."
+            message = "Start local Qwen in Settings."
         else:
             message = "At least one usable reference document is required."
 

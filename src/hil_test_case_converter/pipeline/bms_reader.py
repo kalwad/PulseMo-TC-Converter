@@ -73,11 +73,11 @@ def _cases_from_rows(
     for offset, values in enumerate(rows[header_index + 1 :], start=1):
         excel_row = header_index + 1 + offset
 
-        def col(field: str) -> object:
+        def col(field: str, _values: tuple[Any, ...] = values) -> object:
             index = columns.get(field)
-            if index is None or index >= len(values):
+            if index is None or index >= len(_values):
                 return None
-            return values[index]
+            return _values[index]
 
         test_case_id = _cell_str(col("test_case_id"))
         if not test_case_id or test_case_id.lower().startswith("test case"):

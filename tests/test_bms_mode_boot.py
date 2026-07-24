@@ -33,7 +33,7 @@ def test_bms_mode_boots_with_one_default_impact_case(
         [],
         settings=settings,
         enable_live_model=False,
-        use_gold_workspace=True,
+        use_bms_workspace=True,
     )
     qtbot.addWidget(window)
     state = window.app_state
@@ -49,7 +49,7 @@ def test_bms_mode_boots_with_one_default_impact_case(
 def test_bms_export_blocked_without_successful_conversion() -> None:
     """BMS mode must not unlock Export until Convert has produced steps."""
 
-    state = AppState(use_gold_workspace=False)
+    state = AppState(use_bms_workspace=False)
     state.workspace_mode = "bms"
     state.conversion_completed = False
     state.conversion_failure_count = 0

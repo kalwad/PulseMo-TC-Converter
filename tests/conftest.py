@@ -45,6 +45,8 @@ def application_harness(
         ["hil-test-case-converter-test"],
         settings=settings,
         enable_live_model=False,
+        # Demo harness keeps AI & Knowledge so existing page tests stay stable.
+        include_ai_rag=True,
     )
     window.show()
     qtbot.addWidget(window)

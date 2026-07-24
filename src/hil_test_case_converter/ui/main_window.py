@@ -116,6 +116,14 @@ class MainWindow(QMainWindow):
         "review & validation": "review",
     }
 
+    @property
+    def active_page_specs(self) -> tuple[tuple[str, str, str], ...]:
+        """Page registry for the shipping shell (AI & Knowledge is opt-in)."""
+
+        if self._include_ai_rag:
+            return self.PAGE_SPECS
+        return tuple(spec for spec in self.PAGE_SPECS if spec[0] != "ai_rag")
+
     def __init__(
         self,
         state: Any,
@@ -123,11 +131,14 @@ class MainWindow(QMainWindow):
         theme_manager: Any,
         settings: QSettings,
         parent: QWidget | None = None,
+        *,
+        include_ai_rag: bool = False,
     ) -> None:
         super().__init__(parent)
         self.state = state
         self.service = service
         self.theme_manager = theme_manager
+        self._include_ai_rag = bool(include_ai_rag)
         self.settings = settings
         self._sidebar_expanded_width = 232
         self._sidebar_collapsed_width = 72
@@ -250,15 +261,16 @@ class MainWindow(QMainWindow):
         self.nav_group.setExclusive(True)
         indexed_specs = {
             route: (index, icon_name)
-            for index, (route, _label, icon_name) in enumerate(self.PAGE_SPECS)
+            for index, (route, _label, icon_name) in enumerate(self.active_page_specs)
         }
+        tool_routes = ("libraries", "ai_rag") if self._include_ai_rag else ("libraries",)
         groups = (
             ("OVERVIEW", ("dashboard",)),
             (
                 "WORKFLOW",
                 ("input", "configuration", "conversion", "review", "export"),
             ),
-            ("WORKSPACE TOOLS", ("libraries", "ai_rag")),
+            ("WORKSPACE TOOLS", tool_routes),
         )
         for group_index, (group_name, routes) in enumerate(groups):
             section = make_label(group_name, "sidebarCaption")
@@ -484,7 +496,6 @@ class MainWindow(QMainWindow):
             "input": lambda: InputPage(self.state),
             "configuration": lambda: ConfigurationPage(self.state),
             "libraries": lambda: LibrariesPage(self.state),
-            "ai_rag": lambda: AiRagPage(self.state, self.service),
             "conversion": lambda: ConversionPage(self.state, self.service),
             "review": lambda: ReviewPage(self.state, self.service),
             "export": lambda: ExportPage(self.state, self.service),
@@ -495,7 +506,9 @@ class MainWindow(QMainWindow):
                 self.settings,
             ),
         }
-        for route, _label, _icon in self.PAGE_SPECS:
+        if self._include_ai_rag:
+            constructors["ai_rag"] = lambda: AiRagPage(self.state, self.service)
+        for route, _label, _icon in self.active_page_specs:
             page = constructors[route]()
             page.setObjectName(f"{route}Page")
             page.setAccessibleName(_label)
@@ -527,7 +540,7 @@ class MainWindow(QMainWindow):
         self.theme_manager.changed.connect(self._theme_changed)
 
     def _install_shortcuts(self) -> None:
-        for number, (route, label, _icon) in enumerate(self.PAGE_SPECS, start=1):
+        for number, (route, label, _icon) in enumerate(self.active_page_specs, start=1):
             action = QAction(f"Open {label}", self)
             action.setShortcut(QKeySequence(f"Ctrl+{number}"))
             action.triggered.connect(

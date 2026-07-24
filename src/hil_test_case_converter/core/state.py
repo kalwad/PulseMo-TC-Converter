@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 
 from PySide6.QtCore import QObject, Signal
 
+from .bms_workspace import build_bms_workspace, empty_bms_failure_fixture
 from .domain import (
     ActivityEvent,
     DemoFixture,
@@ -22,7 +23,6 @@ from .domain import (
     WorkflowStage,
 )
 from .fixtures import build_demo_fixture
-from .gold_workspace import build_bms_workspace, empty_bms_failure_fixture
 
 
 class AppState(QObject):
@@ -30,7 +30,7 @@ class AppState(QObject):
 
     Lists contain mutable typed records so Qt table models can efficiently
     expose them without translating an additional storage layer.  Mutations
-    should be performed through :class:`DemoWorkflowService`, which emits the
+    should be performed through :class:`WorkflowService`, which emits the
     corresponding change signals.
     """
 
@@ -57,8 +57,7 @@ class AppState(QObject):
         fixture: DemoFixture | None = None,
         parent: QObject | None = None,
         *,
-        use_gold_workspace: bool = False,
-        use_bms_workspace: bool | None = None,
+        use_bms_workspace: bool = False,
     ) -> None:
         super().__init__(parent)
         self._last_export_eligibility = False
@@ -86,7 +85,7 @@ class AppState(QObject):
         self.conversion_case_elapsed_seconds = 0.0
         self.input_workbook_path = ""
         self.workspace_load_error = ""
-        load_bms = use_bms_workspace if use_bms_workspace is not None else use_gold_workspace
+        load_bms = bool(use_bms_workspace)
         if fixture is not None:
             self._apply_fixture(fixture, emit=False)
         elif load_bms:
