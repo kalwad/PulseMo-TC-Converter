@@ -1,87 +1,84 @@
 # Conversion Studio (Pulsemo)
 
-Desktop app that converts customer **BMS Excel test procedures** into company
-**TC2** layout using a **local Qwen model** via [Ollama](https://ollama.com/).
+Desktop application that converts customer **BMS Excel test procedures** into
+company **TC2** layout using a **local Qwen model** via
+[Ollama](https://ollama.com/).
 
 | | |
 |---|---|
 | **Brand** | Pulsemo |
 | **Product** | Conversion Studio |
 | **Version** | `1.0.0` |
-| **Status** | Supervised pilot / investor demos — **not** a signed OEM ship |
-| **Repo** | https://github.com/kalwad/PulseMo-TC-Converter.git |
 
-**What 1.0.0 means:** BMS-only supervised local conversion is production-hardened
-(audit trail, export gates, file logs, sheet-scoped case selection, JSON salvage).
-It does **not** mean a signed Windows installer, unattended fleet deployment, or
-an accuracy SLA.
+**Scope of 1.0.0:** BMS-only supervised local conversion with audit trail, export
+gates, application logs, sheet-scoped case selection, and JSON response salvage.
+This release does **not** include a signed Windows installer, unattended fleet
+deployment, or an accuracy SLA.
 
-> Archived 0.1 UI review notes (`UI_SPEC_REVIEW.md`, `manager_review/`) are
-> obsolete. **This README is the source of truth.**
+> Archived notes in `UI_SPEC_REVIEW.md` and `manager_review/` refer to an older
+> prototype and are obsolete. **This README is the source of truth.**
 
 ---
 
-## Who this is for
+## Intended use
 
-- Internal / investor **supervised demos** of BMS → TC2 with live local AI
-- Engineers converting **small selected batches** with human Review before export
+- Engineers converting **selected BMS cases** with human Review before export
+- Supervised local conversion using Ollama on the same machine
 
-**Not for:** arbitrary customer Excel formats, unattended full-workbook runs
-(~685 cases), or claiming procedure correctness without an engineer in the loop.
+**Out of scope:** arbitrary non-BMS Excel formats, unattended full-workbook runs
+(~685 cases), or releasing procedures without engineering review.
 
 ---
 
-## What the app does
+## What the application does
 
-Conversion Studio is a **PySide6 desktop workflow** around one job:
+Conversion Studio is a PySide6 desktop workflow:
 
-> Read BMS procedure cases → convert each with local Qwen → review TC2 steps → export a real TC2 workbook + audit trail.
+> Read BMS procedure cases → convert each with local Qwen → review TC2 steps → export a TC2 workbook and audit trail.
 
-### End-to-end flow
+### Workflow
 
-1. **Load** the company BMS workbook (`BMS_Test_Procedures_LB_6B_CR7.xlsx`) — all procedure sheets (~685 cases / 11 sheets).
-2. **Select** cases safely:
-   - Default: **1 Impact Response case** (`TC_ImpactResponse_001`, Excel row 12) for a demo-safe live Convert.
+1. **Load** the BMS workbook (all procedure sheets).
+2. **Select** cases:
+   - Default: one Impact Response case (Excel row 12) for a controlled convert.
    - Row ranges are scoped to a **Procedure sheet** (Excel row numbers repeat on every sheet).
-   - “Use all cases” asks for confirmation (a full live run can take many hours).
-3. **Convert** with live local Qwen (one case at a time; cancel interrupts the Ollama stream).
-4. Apply light **deterministic repair** (arity, aliases, waits, revert) — not gold overwrite.
-5. **Review** company-standard naming/compliance (functions/signals). Review unlocks only after at least one case succeeds.
-6. **Export** a real TC2-layout `.xlsx` (+ optional `.compliance.json`).
+   - “Use all cases” requires confirmation (a full live run can take many hours).
+3. **Convert** with local Qwen (one case at a time; cancel interrupts the Ollama stream).
+4. Apply light **deterministic repair** (arity, aliases, waits, revert).
+5. **Review** naming and format compliance. Review unlocks after at least one successful case.
+6. **Export** a TC2-layout `.xlsx` (optional `.compliance.json`).
 7. Write a **conversion audit JSON** under `Documents/HIL Exports/audit/`.
 
-### What it is not
+### Boundaries
 
-- Not a universal “any company Excel” converter — input must be BMS-shaped (recognized headers).
-- Not gold-answer scoring — `TC2.xlsx` is a **format sample**, not expected answers per case.
-- Not unattended accuracy — human Review is required before releasing procedures.
+- Input must be BMS-shaped (recognized headers); not a universal Excel converter.
+- Reference TC2 layout is a **format sample**, not expected answers per case.
+- Human Review is required before releasing converted procedures.
 
 ---
 
-## Quick start (development)
+## How to run the GUI
 
-Requires **Python 3.11** (not 3.12+), **[Ollama](https://ollama.com/)**, and the two local
-workbooks at the repo root (they are **not** in git — copy them onto your machine):
+Prerequisites:
 
-- `BMS_Test_Procedures_LB_6B_CR7.xlsx`
-- `TC2.xlsx`
+1. This project folder on your machine.
+2. **Python 3.11** and a one-time install (below).
+3. **[Ollama](https://ollama.com/)** installed, with a model pulled (for example `qwen3:4b`).
+4. The **required test input and output files** for this sample demo (place them in the project folder).
 
-Or set `HIL_DATA_DIR` to a folder that contains them (or a `workbooks/` subfolder).
+### First-time setup
 
-### 1. One-time setup
-
-**macOS / Linux:**
+**macOS / Linux**
 
 ```bash
-cd /path/to/TestCaseConversion
+cd ~/TestCaseConversion
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[dev]"
-ollama pull qwen3:4b               # fast demos (~15–30s/case when warm)
-# ollama pull qwen3:14b            # more reliable JSON (~1–2 min/case)
+ollama pull qwen3:4b
 ```
 
-**Windows PowerShell:**
+**Windows**
 
 ```powershell
 cd C:\path\to\TestCaseConversion
@@ -91,53 +88,64 @@ python -m pip install -e ".[dev]"
 ollama pull qwen3:4b
 ```
 
-### 2. Open the GUI (every time)
+### Launch the application
 
-Ollama must already be running (or start it once with `ollama serve`).
-From the repo folder:
+1. Ensure **Ollama is running** (Ollama app, or `ollama serve` in a terminal).
+   If you see `address already in use`, Ollama is already running.
+2. From the project folder:
 
-**macOS / Linux:**
+**macOS / Linux**
 
 ```bash
+cd ~/TestCaseConversion
 ./run
 ```
 
-**Windows:**
+**Windows**
 
 ```powershell
+cd C:\path\to\TestCaseConversion
 .\run.cmd
 ```
 
-That’s it — the script uses `.venv` automatically.  
-(After `pip install -e ".[dev]"`, you can also type `studio` from an activated venv.)
+The Conversion Studio window should open. After setup, with the virtual
+environment activated, you can also run `studio`.
 
-If the window does not appear, make sure you are **not** setting `QT_QPA_PLATFORM=offscreen`
-(that mode is for automated tests only).
+### Suggested first convert
 
-### 3. Smoke-check Convert
+**Settings** → **Qwen3 4B** or **14B** → **Input** → Procedure sheet
+**Impact Response**, rows **12–12** → **Convert**. Per-case timing appears in
+the Run activity log as each case finishes.
 
-Settings → pick **Qwen3 4B** or **14B** → Input → Impact Response rows **12–12** →
-Convert. Run activity should show each case’s duration as it finishes.
+### Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| `./run: command not found` / permission error | `chmod +x run`, then `./run` again |
+| `python: command not found` | Use `./run` (it uses `.venv`), or activate `.venv` first |
+| Window does not appear | Do not set `QT_QPA_PLATFORM=offscreen` (tests only) |
+| Convert cannot connect | Start Ollama and ensure a model is pulled |
+| Workbook missing | Add the required sample demo input/output files to the project folder |
 
 ---
 
-## Investor / boss demo script (supervised)
+## Recommended convert path
 
-Use a **single case** so Convert finishes while people are watching:
+For a controlled run, convert a **single case**:
 
-1. Settings → model **Qwen3 4B** for speed (~30s) or **Qwen3 14B** for reliability (~90s+) → Save and check.
-2. Input → Procedure sheet **Impact Response** → rows **12–12** → confirm **1 case** (app defaults here).
-3. Configure → Convert → wait for steps → Review → Export.
-4. Optional: open the audit JSON under `Documents/HIL Exports/audit/`.
+1. Settings → **Qwen3 4B** (faster) or **Qwen3 14B** (more reliable JSON) → Save.
+2. Input → Procedure sheet **Impact Response** → rows **12–12** (one case).
+3. Configure → Convert → Review → Export.
+4. Optionally open the audit JSON under `Documents/HIL Exports/audit/`.
 
-**Do not** click “Use all populated rows” during a live demo.
+Avoid “Use all populated rows” unless you intentionally want a long batch.
 
-Talking points:
+Notes:
 
-- Local-only AI (Ollama loopback) — no cloud model calls.
-- Sheet-scoped selection prevents “row 12 on every sheet” accidents.
-- Export stays blocked if Convert had case failures.
-- Review checks naming/format compliance, not “the procedure is correct.”
+- Model calls stay on loopback Ollama (no cloud model endpoint).
+- Sheet-scoped selection avoids selecting the same Excel row on every sheet.
+- Export is blocked if Convert reported case failures.
+- Review checks naming/format compliance, not procedure correctness.
 
 ---
 
@@ -145,11 +153,11 @@ Talking points:
 
 | Mode | How you get it | Behavior |
 |------|----------------|----------|
-| **BMS Mode** (default app) | `./run` | Live workbook → Qwen → TC2 write |
+| **BMS Mode** (default) | `./run` | Live workbook → Qwen → TC2 write |
 | **Demo Mode** | Tests / `create_application(use_gold_workspace=False)` | Sample data; simulated export |
 
-If the BMS workbook **fails to load**, the app stays in BMS Mode and **blocks
-Convert** with an error. It does **not** silently fall back to Demo Mode.
+If the BMS workbook fails to load, the application stays in BMS Mode and blocks
+Convert. It does not fall back to Demo Mode.
 
 ---
 
@@ -159,14 +167,14 @@ Primary workflow (left rail):
 
 | Step | Page | Purpose |
 |------|------|---------|
-| 1 | **Input** | Workbook preview + case selection (procedure sheet + Excel row range) |
-| 2 | **Configure** | BMS readiness / naming options (domain fixed to BMS) |
-| 3 | **Convert** | Live Qwen run, progress, activity log (local wall-clock times) |
-| 4 | **Review** | Edit/inspect proposed TC2 steps; locked until a case succeeds |
-| 5 | **Export** | Write TC2 `.xlsx`; blocked on Convert failures / critical findings |
+| 1 | **Input** | Workbook preview and case selection |
+| 2 | **Configure** | BMS readiness / naming options |
+| 3 | **Convert** | Live Qwen run, progress, activity log |
+| 4 | **Review** | Inspect proposed TC2 steps |
+| 5 | **Export** | Write TC2 `.xlsx` |
 
-Supporting pages: Dashboard, Libraries (live BMS YAML functions), AI & Knowledge
-(shell — not productized RAG for BMS), Settings (theme, Ollama endpoint/model).
+Supporting pages: Dashboard, Libraries, AI & Knowledge (shell — not productized
+RAG for BMS), Settings (theme, Ollama endpoint/model).
 
 ---
 
@@ -178,7 +186,7 @@ src/hil_test_case_converter/
   core/                  # AppState, services, audit, logging, live worker
   pipeline/              # BMS reader, Qwen converter, repair, TC2 I/O
   domains/bms/           # functions.yaml, variables.yaml, prompts, rules
-  domains/adas|charging/ # stubs (dev-only via include_stubs; not in GUI)
+  domains/adas|charging/ # stubs (dev-only; not in shipping GUI)
   ui/                    # PySide6 shell + pages
 ```
 
@@ -186,28 +194,25 @@ src/hil_test_case_converter/
 → JSON salvage/retry if needed → `repair_steps` → Review/compliance →
 `write_tc2_workbook` → audit JSON.
 
-**Important flags**
+**Flags**
 
-- GUI live path: `prefer_canonical_repair=False` (real model output + light repair)
-- CLI `pipeline/run.py` defaults the same; pass `--prefer-canonical-repair` only
-  for evaluation — do not treat CLI gold % as free-form Qwen quality
-- Live Convert HTTP timeout: **300s** per model call (supports 14B timings)
+- GUI live path: `prefer_canonical_repair=False`
+- CLI `pipeline/run.py` defaults the same; `--prefer-canonical-repair` is for evaluation only
+- Live Convert HTTP timeout: **300s** per model call
 
 ---
 
-## Models (local Ollama only)
-
-Approved profiles (Settings + AI & Knowledge share one mapping):
+## Models (local Ollama)
 
 | UI label | Ollama tag | Notes |
 |----------|------------|--------|
-| Qwen3 4B | `qwen3:4b` | **Fast demos** · ~15–30s/case when warm · less reliable JSON |
+| Qwen3 4B | `qwen3:4b` | Faster · ~15–30s/case when warm |
 | Qwen3 8B | `qwen3:8b` | Balanced quality / speed |
-| Qwen3 14B Q4_K_M | `qwen3:14b` | **Default / reliability** · often ~1–2 min/case |
-| Qwen3.6 27B | `qwen3.6:27b` | Not recommended for Convert · must `ollama pull` |
+| Qwen3 14B Q4_K_M | `qwen3:14b` | Default / more reliable JSON · often ~1–2 min/case |
+| Qwen3.6 27B | `qwen3.6:27b` | Not recommended for Convert |
 
-Only **loopback** endpoints are allowed (`127.0.0.1` / `localhost`).
-Model cannot be changed while Convert is running.
+Only loopback endpoints are allowed (`127.0.0.1` / `localhost`).
+The model cannot be changed while Convert is running.
 
 ```bash
 ollama pull qwen3:14b
@@ -217,66 +222,53 @@ ollama pull qwen3:8b
 ollama pull qwen3.6:27b
 ```
 
-Convert includes **JSON salvage** (markdown fences / embedded objects) and **one
-automatic retry** when the model returns non-JSON. Failures store a truncated
-`raw_response` in the audit when available.
+Convert includes JSON salvage (markdown fences / embedded objects) and one
+automatic retry when the model returns non-JSON.
 
 ---
 
 ## Workbooks & paths
 
-**Not in GitHub.** Customer Excel inputs, TC2 format samples, templates, and
-generated artifacts are **local-only** (ignored via `.gitignore`). Keep them on
-your machine / private share; never commit `*.xlsx` or `artifacts/` dumps.
+You need the required test input and output files for this sample demo on your
+machine (they are not shipped in the GitHub repository). Place them where the
+application can find them (project folder or `workbooks/`).
 
-Required local files (place at repo root or under `workbooks/`):
-
-- `BMS_Test_Procedures_LB_6B_CR7.xlsx` — customer procedures
-- `TC2.xlsx` — **format sample** (layout reference), not gold answers per case
-
-Search order (`HIL_DATA_DIR`, exe dir, repo root, `workbooks/`, `assets/workbooks/`).
-Windows packaging copies both into `workbooks/` next to the executable (build
-machine must already have the local workbooks). Pipeline tests that need these
-files skip automatically when they are absent.
-
-Runtime outputs (created on use):
+Runtime outputs:
 
 | Path | Contents |
 |------|----------|
 | `Documents/HIL Exports/` | TC2 exports |
 | `Documents/HIL Exports/audit/` | Per-Convert JSON audit trail |
-| `Documents/HIL Exports/logs/conversion-studio.log` | Rotating application log |
+| `Documents/HIL Exports/logs/conversion-studio.log` | Application log |
 
 ---
 
-## Selection details (important)
+## Selection details
 
 BMS workbooks reuse the same Excel row numbers on every procedure sheet
-(row 12 ≈ case 001 on Impact Response, SOC, SOH, …).
+(row 12 ≈ case 001 on Impact Response, SOC, SOH, and so on).
 
 | Control | Meaning |
 |---------|---------|
-| **Procedure sheet** | Which Excel tab the row range applies to |
-| **Start / End row** | Inclusive Excel row numbers **on that sheet only** |
+| **Procedure sheet** | Excel tab the row range applies to |
+| **Start / End row** | Inclusive Excel rows **on that sheet only** |
 | Impact Response · 12–12 | Exactly `TC_ImpactResponse_001` (1 case) |
-| Rows 12–13 with **no** sheet scope (old bug) | Would have selected ~22 cases |
 
 ---
 
 ## Accuracy & performance
 
-- **4B:** ~15–30s/case when warm (good for live demos if Convert succeeds)
-- **14B:** often ~1–2 min/case (more reliable structured JSON)
-- Keep batches small on purpose
-- **Converting all ~685 cases is not practical** in one run (hours of wall time)
-- Review checks **naming/format compliance**, not “Qwen got the procedure right”
-- **Human review is required** before releasing converted procedures
+- **4B:** ~15–30s/case when warm
+- **14B:** often ~1–2 min/case
+- Prefer small batches
+- Full ~685-case runs are not practical in one session
+- Review checks **naming/format compliance**, not procedure correctness
+- Human review is required before releasing converted procedures
 - Case failures block Export until Convert succeeds with zero failures
-- Naming “review required” findings stay visible in Review; only **critical**
-  findings block Export (plus Convert failures / missing steps)
+- Only **critical** naming findings block Export (plus Convert failures / missing steps)
 
-BMS header aliases accepted (examples): Test Case No., Requirement ID, Performance
-Objective, Test Name Procedure, Acceptance Criteria. Wrong schemas fail to parse.
+Accepted BMS header aliases include: Test Case No., Requirement ID, Performance
+Objective, Test Name Procedure, Acceptance Criteria.
 
 ---
 
@@ -288,22 +280,13 @@ See [packaging/windows/PACKAGING.md](packaging/windows/PACKAGING.md).
 .\packaging\windows\build_windows.ps1 -Clean
 ```
 
-The build is intended to include:
+The packaging kit targets version **1.0.0**. A clean-machine signed installer has
+not been validated from the macOS development workspace. Customer distribution
+requires signing, SmartScreen validation, legal review, and the UI parity
+checklist in `PACKAGING.md`.
 
-- `workbooks/BMS_Test_Procedures_LB_6B_CR7.xlsx`
-- `workbooks/TC2.xlsx`
-- `hil_test_case_converter/domains/**` (YAML + prompts)
-- `assets/`
-
-**Status:** packaging kit exists and is version-aligned to **1.0.0** (Conversion
-Studio branding). A clean-machine signed installer has **not** been validated
-in this macOS workspace. Treat shipping as a separate Windows release task
-(signing, SmartScreen, legal, and the UI parity checklist in
-[packaging/windows/PACKAGING.md](packaging/windows/PACKAGING.md)).
-
-Windows UI is a hard requirement: bundled IBM Plex fonts must load from the
-frozen `assets/fonts` tree, Documents paths use Windows Known Folders, and the
-installer must be checked at 100/125/150% scaling before customer hand-off.
+Windows UI requirements: bundled IBM Plex fonts, Documents paths via Windows
+Known Folders, and validation at 100/125/150% display scaling.
 
 ---
 
@@ -319,7 +302,7 @@ Headless Qt uses `QT_QPA_PLATFORM=offscreen` (set in `tests/conftest.py`).
 
 ---
 
-## Known limitations (honest)
+## Known limitations
 
 | Topic | Status |
 |-------|--------|
@@ -327,37 +310,37 @@ Headless Qt uses `QT_QPA_PLATFORM=offscreen` (set in `tests/conftest.py`).
 | ADAS / Charging domains | Stubs only; hidden from production GUI |
 | Document RAG / indexing | UI shell; not productized for BMS |
 | Multi-user auth / roles | Not implemented (local single-user desktop) |
-| CI / GitHub Actions | Pytest CI workflow present; Windows packaging still manual |
+| CI / GitHub Actions | Pytest CI present; Windows packaging is manual |
 | Accuracy SLA | None — human Review required |
-| Full-workbook convert | Too slow for production ops |
-| Legal (Qt LGPL/commercial, Ollama/Qwen, Inno) | Needs org legal review before customer ship |
-| Code signing | Out of band |
+| Full-workbook convert | Not practical for operations |
+| Legal (Qt, Ollama/Qwen, Inno) | Requires organizational legal review before redistribution |
+| Code signing | Separate release process |
 
-**Ready today for:** supervised engineer / investor demos from source (or an
-internal unsigned Windows build), small selected batches, local Ollama, human
-Review, real TC2 export with audit trail.
+**Supported today:** supervised local conversion from source (or an internal
+unsigned Windows build), small selected batches, local Ollama, human Review,
+and TC2 export with audit trail.
 
-**Not ready for:** signed customer installer you can hand off and walk away,
+**Not supported yet:** signed customer installer for unattended hand-off,
 unattended full-workbook conversion, enterprise auth/fleet, or guaranteed
 procedure correctness.
 
 ---
 
-## Supervised pilot checklist
+## Operational checklist
 
-1. `ollama serve` and pull an approved model (`qwen3:4b` and/or `qwen3:14b`)
-2. Launch with the BMS workbook discoverable (`HIL_DATA_DIR` or repo root)
-3. Confirm header badge shows **BMS MODE** (not Demo Mode)
-4. Keep selection at **1 case** (or a tiny range on one Procedure sheet)
-5. Configure → Convert → Review → Export
+1. Start Ollama and pull an approved model (`qwen3:4b` and/or `qwen3:14b`).
+2. Launch with the BMS workbook discoverable (`HIL_DATA_DIR` or project root).
+3. Confirm the header shows **BMS MODE** (not Demo Mode).
+4. Keep selection to one case (or a small range on one Procedure sheet).
+5. Configure → Convert → Review → Export.
 6. Confirm audit JSON under `Documents/HIL Exports/audit/` and logs under
-   `Documents/HIL Exports/logs/`
+   `Documents/HIL Exports/logs/`.
 
-Stay on the Input → Configure → Convert → Review → Export path. Treat
-**AI & Knowledge** document/index UI as not productized for BMS.
+Stay on Input → Configure → Convert → Review → Export. Treat **AI & Knowledge**
+as not productized for BMS in this release.
 
-Workbook source is resolved from install/data paths (or `HIL_DATA_DIR`); there
-is no in-app “Open other customer Excel” picker in this release.
+Workbook location is resolved from install/data paths (or `HIL_DATA_DIR`);
+there is no in-app file picker for alternate workbooks in this release.
 
 ---
 
@@ -372,7 +355,7 @@ is no in-app “Open other customer Excel” picker in this release.
 ## License / notices
 
 See `LICENSES/` and `THIRD_PARTY_NOTICES.md`. Confirm Qt/PySide6, Ollama, and
-model licenses with legal before redistribution.
+model licenses with legal counsel before redistribution.
 
 ---
 

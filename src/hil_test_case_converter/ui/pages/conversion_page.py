@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -125,6 +125,12 @@ class ConversionPage(QWidget):
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setAccessibleName("Live conversion progress")
+        # Smooth visual progress: lerp displayed value toward logical target.
+        self._progress_target = 0.0
+        self._progress_display = 0.0
+        self._progress_anim_timer = QTimer(self)
+        self._progress_anim_timer.setInterval(33)
+        self._progress_anim_timer.timeout.connect(self._tick_progress_animation)
         progress_row.addWidget(self.progress_bar, 1)
         self.progress_value = make_label("0%", "bodyStrong")
         self.progress_value.setMinimumWidth(40)
@@ -592,29 +598,54 @@ class ConversionPage(QWidget):
     def _on_progress(self, progress: int, action: str) -> None:
         running = bool(getattr(self.state, "is_running", False))
         bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
+        target = max(0, min(100, int(progress)))
+        self._progress_target = float(target)
+        # Smooth animation for live BMS runs; snap elsewhere (demo timer / idle).
         if running and bms_mode:
-            # Determinate by completed cases; keep label informative while a case runs.
+            if not self._progress_anim_timer.isActive():
+                self._progress_anim_timer.start()
+        else:
+            self._progress_display = float(target)
             self.progress_bar.setRange(0, 100)
-            self.progress_bar.setValue(progress)
+            self.progress_bar.setValue(target)
+            self._progress_anim_timer.stop()
+
+        if running and bms_mode:
             case_index = int(getattr(self.state, "conversion_case_index", 0) or 0)
             case_total = int(getattr(self.state, "conversion_case_total", 0) or 0)
             self.progress_value.setMinimumWidth(72)
             self.progress_value.setText(
-                f"{case_index}/{case_total}" if case_total else f"{progress}%"
+                f"{case_index}/{case_total}" if case_total else f"{target}%"
             )
             self.progress_bar.setAccessibleDescription(action)
         else:
-            self.progress_bar.setRange(0, 100)
-            self.progress_bar.setValue(progress)
             self.progress_value.setMinimumWidth(40)
-            self.progress_value.setText(f"{progress}%")
+            self.progress_value.setText(f"{target}%")
             self.progress_bar.setAccessibleDescription(
-                f"Conversion is {progress} percent complete."
+                f"Conversion is {target} percent complete."
             )
         self.current_action.setText(action)
         self._update_timing_badges()
         self.start_button.setEnabled(not running)
         self.cancel_button.setEnabled(running)
+
+    def _tick_progress_animation(self) -> None:
+        """Ease the visible bar toward the logical target (avoids hard jumps)."""
+
+        delta = self._progress_target - self._progress_display
+        if abs(delta) < 0.15:
+            self._progress_display = self._progress_target
+            self.progress_bar.setValue(int(round(self._progress_display)))
+            if not bool(getattr(self.state, "is_running", False)):
+                self._progress_anim_timer.stop()
+            return
+        # Faster catch-up when jumping a full case band; gentle creep otherwise.
+        step = max(0.35, abs(delta) * 0.18)
+        if delta > 0:
+            self._progress_display = min(self._progress_target, self._progress_display + step)
+        else:
+            self._progress_display = max(self._progress_target, self._progress_display - step)
+        self.progress_bar.setValue(int(round(self._progress_display)))
 
     def _on_workflow(self, stage: Any) -> None:
         self._update_stage_badges(stage)
@@ -709,6 +740,10 @@ class ConversionPage(QWidget):
         self.empty_log_label.setVisible(True)
 
     def _reset_view(self) -> None:
+        self._progress_target = 0.0
+        self._progress_display = 0.0
+        self._progress_anim_timer.stop()
+        self.progress_bar.setValue(0)
         self._clear_log()
         self._load_existing_events()
         self.refresh()

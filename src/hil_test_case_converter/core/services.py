@@ -389,7 +389,20 @@ class DemoWorkflowService(QObject):
         self.state.conversion_total_seconds = overall
         self.state.conversion_case_elapsed_seconds = case
         self.state.elapsed_seconds = int(overall)
-        # Refresh action text timestamps without changing case progress percent.
+        # Soft-fill progress within the current case band so the bar creeps
+        # forward while Qwen is working (not only when a case completes).
+        case_index = int(getattr(self.state, "conversion_case_index", 0) or 0)
+        case_total = int(getattr(self.state, "conversion_case_total", 0) or 0)
+        if case_total > 0 and case_index > 0:
+            band_start = ((case_index - 1) / case_total) * 100.0
+            band_end = (case_index / case_total) * 100.0
+            # Asymptotic fill: approaches ~90% of the band, never the end.
+            frac = case / (case + 28.0)
+            soft = band_start + (band_end - band_start) * min(0.9, frac)
+            soft_progress = max(int(self.state.progress), int(soft))
+            if soft_progress > int(self.state.progress):
+                self.state.progress = soft_progress
+        # Refresh action text timestamps.
         action = self.state.current_action
         if " · " in action and "calling live Qwen" in action:
             base = action.split(" · calling live Qwen")[0]
