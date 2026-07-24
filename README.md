@@ -134,7 +134,7 @@ each case finishes.
 
 For a controlled run, convert a **single case**:
 
-1. Settings → **Qwen3 4B** (faster) or **Qwen3 14B** (more reliable JSON) → Save.
+1. Settings → Local AI → **Qwen3 4B** (faster) or **Qwen3 14B** (more reliable JSON) → **Save and check** (badge shows Ready).
 2. Input → Procedure sheet **Impact Response** → rows **12–12** (one case).
 3. Configure → Convert → Review → Export.
 4. Optionally open the audit JSON under `Documents/HIL Exports/audit/`.
