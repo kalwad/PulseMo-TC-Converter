@@ -79,7 +79,7 @@ $buildRoot = Join-Path $repoRoot "build\windows"
 $distRoot = Join-Path $repoRoot "dist"
 $expectedDist = Join-Path $distRoot "HILTestCaseConverter.dist"
 $expectedExe = Join-Path $expectedDist "HILTestCaseConverter.exe"
-$expectedInstaller = Join-Path $distRoot "HIL_Test_Case_Converter_Setup_0.1.0.exe"
+$expectedInstaller = Join-Path $distRoot "Conversion_Studio_Setup_1.0.0.exe"
 $buildVenv = Join-Path $repoRoot ".venv-build"
 $buildPython = Join-Path $buildVenv "Scripts\python.exe"
 
@@ -251,6 +251,24 @@ default icon. Generate the multi-resolution ICO before a customer release.
     New-Item -ItemType Directory -Path $domainDestination -Force | Out-Null
     Copy-Item -Path (Join-Path $domainSource "*") `
         -Destination $domainDestination -Recurse -Force
+
+    $fontProbe = Join-Path $expectedDist "assets\fonts\IBMPlexSans-Regular.otf"
+    if (-not (Test-Path -LiteralPath $fontProbe -PathType Leaf)) {
+        throw "Bundled IBM Plex font missing from distributable: $fontProbe"
+    }
+    $logoProbe = Join-Path $expectedDist "assets\pulsemo_logo.png"
+    if (-not (Test-Path -LiteralPath $logoProbe -PathType Leaf)) {
+        throw "Pulsemo logo missing from distributable: $logoProbe"
+    }
+    $platformPlugin = Join-Path $expectedDist "PySide6\plugins\platforms\qwindows.dll"
+    if (-not (Test-Path -LiteralPath $platformPlugin -PathType Leaf)) {
+        # Nuitka may flatten plugin layout; also accept common alternate.
+        $altPlugin = Get-ChildItem -LiteralPath $expectedDist -Recurse -Filter "qwindows.dll" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if (-not $altPlugin) {
+            throw "Qt Windows platform plugin qwindows.dll was not found in '$expectedDist'."
+        }
+    }
 
     $pythonBase = (& $buildPython -c "import sys; print(sys.base_prefix)").Trim()
     $pythonLicenseCandidates = @(

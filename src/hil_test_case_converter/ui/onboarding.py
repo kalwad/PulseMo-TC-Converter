@@ -1,4 +1,4 @@
-"""Plain-language product guide for the desktop prototype."""
+"""Plain-language product guide for Conversion Studio."""
 
 from __future__ import annotations
 
@@ -155,7 +155,7 @@ class ProductGuideDialog(QDialog):
             "Close product guide"
         )
         open_input = make_button(
-            "Open sample input",
+            "Open BMS input" if workspace_mode == "bms" else "Open sample input",
             "primary",
             icon=themed_icon("fa6s.arrow-right", "#FFFFFF"),
             tooltip="Close this guide and open the first workflow step",

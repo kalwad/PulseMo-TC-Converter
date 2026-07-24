@@ -27,7 +27,7 @@ plugins = imageformats,platforms,styles
 
 mode = standalone
 macos.permissions =
-extra_args = --quiet --noinclude-qt-translations=True --windows-console-mode=disable --output-filename=HILTestCaseConverter.exe --windows-file-version=0.1.0.0 --windows-product-version=0.1.0.0 --windows-product-name=HIL-Test-Case-Converter --windows-file-description=HIL-Test-Case-Converter --deployment --assume-yes-for-downloads --include-data-dir=assets=assets --include-data-dir=src/hil_test_case_converter/domains=hil_test_case_converter/domains --include-data-files=BMS_Test_Procedures_LB_6B_CR7.xlsx=workbooks/BMS_Test_Procedures_LB_6B_CR7.xlsx --include-data-files=TC2.xlsx=workbooks/TC2.xlsx --report=build/windows/nuitka-compilation-report.xml
+extra_args = --quiet --noinclude-qt-translations=True --windows-console-mode=disable --output-filename=HILTestCaseConverter.exe --windows-file-version=1.0.0.0 --windows-product-version=1.0.0.0 --windows-product-name=Conversion-Studio --windows-company-name=Pulsemo --windows-file-description=Conversion-Studio-by-Pulsemo --deployment --assume-yes-for-downloads --include-data-dir=assets=assets --include-data-dir=src/hil_test_case_converter/domains=hil_test_case_converter/domains --include-data-files=BMS_Test_Procedures_LB_6B_CR7.xlsx=workbooks/BMS_Test_Procedures_LB_6B_CR7.xlsx --include-data-files=TC2.xlsx=workbooks/TC2.xlsx --report=build/windows/nuitka-compilation-report.xml
 
 [android]
 

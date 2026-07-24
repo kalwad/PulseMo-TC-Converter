@@ -12,7 +12,8 @@ Test Case Converter 0.1.0. It does not grant a license to the application itself
 | `QtAwesome-MIT.txt` | QtAwesome |
 | `darkdetect-BSD-3-Clause.txt` | darkdetect |
 | `Font-Awesome-Free.txt` | Font Awesome Free attribution and license map |
-| `SIL-OFL-1.1.txt` | Font Awesome Free font files |
+| `SIL-OFL-1.1.txt` | Font Awesome Free font files; IBM Plex Sans/Mono |
+| `IBM-Plex-OFL-NOTICE.txt` | Attribution for bundled IBM Plex OTFs |
 | `Apache-2.0.txt` | Apache-licensed icon/code assets identified by upstream packages |
 | `Ollama-MIT.txt` | Optional external Ollama server/CLI open-source repository |
 | `Nuitka-NOTICE.txt` | Nuitka build-tool licensing |

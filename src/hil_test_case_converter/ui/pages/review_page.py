@@ -479,7 +479,7 @@ class ReviewPage(QWidget):
         step_number = int(_read(step, "step_number", "number", default=row + 1))
         self.service.approve_step(step_number)
         self.refresh()
-        self._emit_toast("Step marked as reviewed; sample checks updated.", "success")
+        self._emit_toast("Step marked as reviewed; compliance checks updated.", "success")
 
     def _move_selected(self, offset: int) -> None:
         row = self._current_source_row()
@@ -515,7 +515,7 @@ class ReviewPage(QWidget):
         if self.service.resolve_issue(issue_id, apply_suggestion=apply_suggestion):
             self.refresh()
             self._emit_toast(
-                "Recommended demo fix applied."
+                "Recommended fix applied."
                 if apply_suggestion
                 else "Finding accepted as reviewed.",
                 "success",

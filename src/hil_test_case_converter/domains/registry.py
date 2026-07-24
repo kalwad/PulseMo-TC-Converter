@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from .adas.model import ADASModel
 from .base import DomainModel
 from .bms.model import BMSModel
-from .charging.model import ChargingModel
 
 
 class DomainRegistry:
@@ -26,11 +24,19 @@ class DomainRegistry:
         return tuple(sorted(self._domains))
 
 
-def get_default_registry() -> DomainRegistry:
-    """v1 registers BMS fully; Charging/ADAS are placeholders."""
+def get_default_registry(*, include_stubs: bool = False) -> DomainRegistry:
+    """Production registry ships BMS only.
+
+    Pass ``include_stubs=True`` only for development experiments; ADAS/Charging
+    are not production converters and must not appear in the shipping GUI.
+    """
 
     registry = DomainRegistry()
     registry.register(BMSModel())
-    registry.register(ChargingModel())
-    registry.register(ADASModel())
+    if include_stubs:
+        from .adas.model import ADASModel
+        from .charging.model import ChargingModel
+
+        registry.register(ChargingModel())
+        registry.register(ADASModel())
     return registry

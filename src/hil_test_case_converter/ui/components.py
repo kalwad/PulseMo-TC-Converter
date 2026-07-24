@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -85,20 +84,15 @@ def themed_icon(name: str, color: str = "#8FA1B7", active: str | None = None) ->
 
 
 def _asset_candidates(*relative_parts: str) -> list[Path]:
-    module_path = Path(__file__).resolve()
-    roots = []
-    if len(module_path.parents) > 3:
-        roots.append(module_path.parents[3])
-    roots.append(Path(sys.argv[0]).resolve().parent)
-    roots.append(Path.cwd())
-    return [root.joinpath(*relative_parts) for root in roots]
+    from hil_test_case_converter.ui.assets import asset_roots
+
+    return [root.joinpath(*relative_parts) for root in asset_roots()]
 
 
 def pulsemo_logo_path() -> Path | None:
-    for candidate in _asset_candidates("assets", "pulsemo_logo.png"):
-        if candidate.is_file():
-            return candidate
-    return None
+    from hil_test_case_converter.ui.assets import resolve_asset
+
+    return resolve_asset("assets", "pulsemo_logo.png")
 
 
 def pulsemo_logo_pixmap(size: int = 40, *, radius: float | None = None) -> QPixmap:
@@ -157,7 +151,8 @@ def build_app_icon(size: int = 128) -> QIcon:
     outer.addRoundedRect(QRect(4, 4, size - 8, size - 8), size * 0.23, size * 0.23)
     painter.fillPath(outer, QColor("#000000"))
     painter.setPen(QColor("#00D6D8"))
-    font = QFont("IBM Plex Sans")
+    font = QFont()
+    font.setFamilies(["IBM Plex Sans", "Segoe UI", "Arial"])
     font.setPixelSize(int(size * 0.22))
     font.setWeight(QFont.Weight.Bold)
     painter.setFont(font)
@@ -455,15 +450,19 @@ class ExcelTableView(QWidget):
         self.view.setSortingEnabled(True)
         if self.using_extra_widgets:
             # QExtraWidgets 0.2.x sizes its popup actions narrowly on high-DPI
-            # displays. Keep complete action labels visible at Windows 125–150%
-            # scaling and on Retina without modifying the dependency itself.
+            # displays. Scale minimum widths with devicePixelRatio so Windows
+            # 125–150% and Retina keep complete action labels visible.
+            ratio = max(1.0, float(self.view.devicePixelRatioF()))
+            popup_width = int(300 * max(1.0, min(ratio, 2.0)))
+            button_width = int(88 * max(1.0, min(ratio, 2.0)))
+            button_height = int(34 * max(1.0, min(ratio, 2.0)))
             for popup in getattr(self.view, "_popups", {}).values():
-                popup.setMinimumWidth(300)
+                popup.setMinimumWidth(popup_width)
                 for name in ("_apply_button", "_cancel_button"):
                     button = getattr(popup, name, None)
                     if button is not None:
-                        button.setMinimumWidth(88)
-                        button.setMinimumHeight(34)
+                        button.setMinimumWidth(button_width)
+                        button.setMinimumHeight(button_height)
         if stretch_last:
             self.view.horizontalHeader().setStretchLastSection(True)
 

@@ -468,7 +468,7 @@ class LibrariesPage(QWidget):
         card = Card(role="softCard", margins=(17, 14, 17, 14), spacing=11)
         title = make_label("Conversion signal scope", "sectionTitle")
         title.setToolTip(
-            "Presets change only the checked demo groups; no customer file is changed."
+            "Presets change only the checked signal groups for this conversion session."
         )
         title.setAccessibleDescription(title.toolTip())
         card.layout_.addWidget(title)
@@ -507,7 +507,11 @@ class LibrariesPage(QWidget):
         save.clicked.connect(
             lambda: _toast(
                 self.state,
-                "Demo signal-group selection saved for this session.",
+                (
+                    "Signal-group selection saved for this session."
+                    if getattr(self.state, "workspace_mode", "") == "bms"
+                    else "Signal-group selection saved for this workspace session."
+                ),
                 "success",
             )
         )
@@ -681,7 +685,7 @@ class LibrariesPage(QWidget):
             )
         self.category_list.blockSignals(False)
         self._update_category_summary()
-        _toast(self.state, f"{preset} demo preset applied.", "success")
+        _toast(self.state, f"{preset} preset applied.", "success")
 
     def _update_category_summary(self, *_: Any) -> None:
         if not hasattr(self, "category_list"):

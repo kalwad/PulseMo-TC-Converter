@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hil_test_case_converter.core.user_paths import exports_dir
+
 from ..components import (
     Card,
     PageHeader,
@@ -57,9 +59,7 @@ class ExportPage(ScrollPage):
         self.service = service
         self._bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         default_folder = (
-            str(Path.home() / "Documents" / "HIL Exports")
-            if self._bms_mode
-            else self.DEFAULT_OUTPUT_PATH
+            str(exports_dir()) if self._bms_mode else self.DEFAULT_OUTPUT_PATH
         )
 
         self.header = PageHeader(
@@ -144,18 +144,9 @@ class ExportPage(ScrollPage):
         self.validation_report.setToolTip(
             "Writes a sidecar .compliance.json next to the TC2 workbook."
         )
-        # Honest options only — mapping CSV / diagnostic summary are not implemented yet.
-        self.mapping_audit = QCheckBox("Source-to-output mapping audit (.csv) — not available yet")
-        self.mapping_audit.setChecked(False)
-        self.mapping_audit.setEnabled(False)
-        self.diagnostic_summary = QCheckBox("Diagnostic summary — not available yet")
-        self.diagnostic_summary.setChecked(False)
-        self.diagnostic_summary.setEnabled(False)
         self.output_name.textChanged.connect(self._output_options_changed)
         self.validation_report.toggled.connect(self._output_options_changed)
         options_layout.addWidget(self.validation_report)
-        options_layout.addWidget(self.mapping_audit)
-        options_layout.addWidget(self.diagnostic_summary)
         self.output_options_panel.hide()
         destination.layout_.addWidget(self.output_options_panel)
 
@@ -415,7 +406,7 @@ class ExportPage(ScrollPage):
             self,
             "Choose export folder",
             self.output_path.text().strip()
-            or str(Path.home() / "Documents" / "HIL Exports"),
+            or str(exports_dir()),
         )
         if chosen:
             self.output_path.setText(chosen)
@@ -615,15 +606,13 @@ class ExportPage(ScrollPage):
     def _reset_demo_controls(self) -> None:
         self.output_name.setText(self.DEFAULT_OUTPUT_NAME)
         self.output_path.setText(
-            str(Path.home() / "Documents" / "HIL Exports")
+            str(exports_dir())
             if getattr(self.state, "workspace_mode", "") == "bms"
             else self.DEFAULT_OUTPUT_PATH
         )
         self.output_name.setCursorPosition(0)
         self.output_path.setCursorPosition(0)
         self.validation_report.setChecked(True)
-        self.mapping_audit.setChecked(False)
-        self.diagnostic_summary.setChecked(False)
         self.refresh()
 
     def _emit_toast(self, message: str, level: str) -> None:

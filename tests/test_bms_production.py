@@ -1,143 +1,116 @@
-"""Production BMS-mode workflow coverage (no live Ollama required)."""
+"""Guards for BMS-supervised production hardening."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QLabel
 
-from hil_test_case_converter.app import create_application
-from hil_test_case_converter.core.domain import (
-    ApprovalStatus,
-    ProposedStep,
-    ValidationIssue,
-    ValidationSeverity,
-)
-from hil_test_case_converter.pipeline.export_blocks import proposed_steps_to_tc2_blocks
-from hil_test_case_converter.pipeline.tc2_io import read_tc2_workbook, write_tc2_workbook
+from hil_test_case_converter.core.audit import new_conversion_id, write_conversion_audit
+from hil_test_case_converter.core.domain import ProposedStep
+from hil_test_case_converter.core.state import AppState
+from hil_test_case_converter.domains.registry import get_default_registry
+from hil_test_case_converter.pipeline.converter import QwenConverter
 
 
-@pytest.fixture
-def bms_harness(qtbot, tmp_path: Path):
-    settings = QSettings(str(tmp_path / "bms.ini"), QSettings.Format.IniFormat)
-    settings.clear()
-    app, window = create_application(
-        ["hil-bms-test"],
-        settings=settings,
-        enable_live_model=False,
-        use_gold_workspace=True,
+def test_production_registry_is_bms_only() -> None:
+    registry = get_default_registry()
+    assert registry.keys() == ("bms",)
+
+    stubs = get_default_registry(include_stubs=True)
+    assert set(stubs.keys()) == {"adas", "bms", "charging"}
+
+
+def test_converter_defaults_prefer_canonical_repair_off() -> None:
+    from hil_test_case_converter.domains.bms.model import BMSModel
+    from hil_test_case_converter.pipeline.domain_config import load_domain_config
+
+    config = load_domain_config(BMSModel())
+    converter = QwenConverter(config, use_model=False)
+    assert converter.prefer_canonical_repair is False
+
+
+def test_write_conversion_audit_roundtrip(tmp_path: Path, monkeypatch) -> None:
+    target = tmp_path / "audit"
+    target.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "hil_test_case_converter.core.audit._audit_dir",
+        lambda: target,
     )
-    window.show()
-    qtbot.addWidget(window)
-    qtbot.wait(1)
-    yield app, window
-    window.workflow_service.timer.stop()
-    window.close()
+    conversion_id = new_conversion_id()
+    path = write_conversion_audit(
+        conversion_id=conversion_id,
+        model_id="qwen3:4b",
+        workbook_path="/tmp/bms.xlsx",
+        summary={"case_count": 2, "step_count": 10, "issue_count": 1},
+        timings=[{"case_id": "TC-1", "seconds": 1.2, "ok": True}],
+        failures=[{"case_id": "TC-2", "error": "timeout"}],
+        total_seconds=12.5,
+    )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["conversion_id"] == conversion_id
+    assert payload["domain"] == "bms"
+    assert payload["failure_count"] == 1
+    assert payload["prefer_canonical_repair"] is False
+    assert path.parent == tmp_path / "audit"
 
 
-def test_bms_workspace_locks_review_and_export_until_conversion(bms_harness) -> None:
-    _app, window = bms_harness
-    state = window.app_state
-    assert state.workspace_mode == "bms"
-    assert state.conversion_completed is False
-    assert window.navigate("review") is False
-    assert window.navigate("export") is False
-    assert window.navigate("conversion") is True
-
-
-def test_bms_export_writes_real_tc2_workbook(bms_harness, tmp_path: Path) -> None:
-    _app, window = bms_harness
-    state = window.app_state
-    service = window.workflow_service
-
+def test_bms_export_blocked_when_conversion_failures_present() -> None:
+    state = AppState(use_gold_workspace=False)
+    state.workspace_mode = "bms"
+    state.conversion_completed = True
+    state.conversion_failure_count = 2
     state.proposed_steps = [
-        ProposedStep(
-            step_number=1,
-            function="xILInit",
-            p1="BPCM",
-            notes="TC1",
-            validation_severity=ValidationSeverity.VALID,
-            approval_status=ApprovalStatus.APPROVED,
-        ),
-        ProposedStep(
-            step_number=2,
-            function="xILWrite",
-            p1="PackVoltage",
-            p2="400",
-            notes="TC1",
-            validation_severity=ValidationSeverity.VALID,
-            approval_status=ApprovalStatus.APPROVED,
-        ),
-        ProposedStep(
-            step_number=3,
-            function="xILRevertAll",
-            notes="TC2",
-            validation_severity=ValidationSeverity.VALID,
-            approval_status=ApprovalStatus.APPROVED,
-        ),
+        ProposedStep(step_number=1, function="Wait", p1="1000", active=True)
     ]
     state.issues = []
-    state.set_conversion_completed(True)
-    state.steps_changed.emit()
-    state.issues_changed.emit()
+    for row in state.source_rows:
+        row.selected = True
 
-    assert state.export_eligible
-    out = tmp_path / "out" / "Converted.xlsx"
-    assert service.export_tc2_workbook(str(out))
-    assert out.exists()
-    assert out.with_suffix(".compliance.json").exists()
-    blocks = read_tc2_workbook(out)
-    assert [block.tc_id for block in blocks] == ["TC1", "TC2"]
-    assert blocks[0].steps[0].function == "xILInit"
-    assert blocks[0].steps[1].p1 == "PackVoltage"
-
-
-def test_bms_export_blocked_by_review_findings(bms_harness, tmp_path: Path) -> None:
-    _app, window = bms_harness
-    state = window.app_state
-    state.proposed_steps = [
-        ProposedStep(
-            step_number=1,
-            function="xILWrite",
-            p1="PackVoltage",
-            p2="1",
-            notes="TC1",
-            validation_severity=ValidationSeverity.REVIEW_REQUIRED,
-            approval_status=ApprovalStatus.PENDING,
-        )
-    ]
-    state.issues = [
-        ValidationIssue(
-            issue_id="CMP-0001",
-            step_number=1,
-            severity=ValidationSeverity.REVIEW_REQUIRED,
-            title="Needs review",
-            message="Needs review",
-        )
-    ]
-    state.set_conversion_completed(True)
+    blockers = state.export_configuration_blockers
+    assert any("failed during Convert" in reason for reason in blockers)
     assert not state.export_eligible
-    assert not window.workflow_service.export_tc2_workbook(str(tmp_path / "blocked.xlsx"))
-    assert not (tmp_path / "blocked.xlsx").exists()
+
+    state.conversion_failure_count = 0
+    assert not any(
+        "failed during Convert" in reason for reason in state.export_configuration_blockers
+    )
 
 
-def test_proposed_steps_group_into_tc2_blocks(tmp_path: Path) -> None:
-    steps = [
-        ProposedStep(step_number=1, function="wait", p1="1", notes="TC1"),
-        ProposedStep(step_number=2, function="xILRevertAll", notes="TC1"),
-        ProposedStep(step_number=3, function="xILInit", p1="BPCM", notes="TC9"),
-    ]
-    blocks = proposed_steps_to_tc2_blocks(steps)
-    path = write_tc2_workbook(blocks, tmp_path / "grouped.xlsx")
-    loaded = read_tc2_workbook(path)
-    assert [block.tc_id for block in loaded] == ["TC1", "TC9"]
-    assert len([s for s in loaded[0].steps if s.function != "empty"]) == 2
+def test_settings_exposes_audit_paths_not_fake_admin(application_harness) -> None:
+    _app, window, _settings, _path = application_harness
+    page = window.pages["settings"]
+    assert "Application logs" in page.path_fields
+    assert "Conversion audit" in page.path_fields
+    label_text = " ".join(
+        label.text() for label in page.findChildren(QLabel) if label.text()
+    )
+    assert "Future administrator controls" not in label_text
+    assert "Support & audit" in label_text
+    assert "IBM Plex" in label_text
 
 
-def test_export_page_bms_button_labels(bms_harness) -> None:
-    _app, window = bms_harness
-    export = window.pages["export"]
-    assert "TC2" in export.export_button.text()
-    assert export.browse_button.isEnabled()
-    assert export.template_badge.text() == "TC2 template"
+def test_bundled_fonts_and_logo_resolve_from_repo_assets() -> None:
+    from hil_test_case_converter.ui.assets import fonts_dir, resolve_asset
+    from hil_test_case_converter.ui.theme import register_application_fonts
+
+    font_root = fonts_dir()
+    assert font_root is not None
+    assert (font_root / "IBMPlexSans-Regular.otf").is_file()
+    assert resolve_asset("assets", "pulsemo_logo.png") is not None
+    assert register_application_fonts() == "IBM Plex Sans"
+
+
+def test_exports_dir_is_under_documents() -> None:
+    from hil_test_case_converter.core.user_paths import documents_dir, exports_dir
+
+    exports = exports_dir()
+    assert exports.name == "HIL Exports"
+    assert documents_dir() in exports.parents or exports.parent == documents_dir()
+
+
+def test_window_minimum_size_fits_windows_laptop_scaling(application_harness) -> None:
+    _app, window, _settings, _path = application_harness
+    assert window.minimumWidth() <= 1024
+    assert window.minimumHeight() <= 640

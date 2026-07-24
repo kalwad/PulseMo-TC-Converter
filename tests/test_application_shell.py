@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSettings
 
+from hil_test_case_converter import __version__
 from hil_test_case_converter.app import APPLICATION_NAME, ORGANIZATION_NAME
 from hil_test_case_converter.ui.theme import ThemeManager
 
@@ -24,7 +25,7 @@ def test_application_starts_with_complete_demo_workspace(application_harness) ->
 
     assert app.applicationName() == APPLICATION_NAME
     assert app.organizationName() == ORGANIZATION_NAME
-    assert app.applicationVersion() == "0.1.0"
+    assert app.applicationVersion() == __version__
     assert window.windowTitle() == APPLICATION_NAME
     assert window.minimumWidth() <= 1280
     assert window.minimumHeight() <= 720

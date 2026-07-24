@@ -61,7 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model",
         default=PipelineOllamaClient.DEFAULT_MODEL_ID,
-        help="Ollama model id (default: qwen3:14b)",
+        help=f"Ollama model id (default: {PipelineOllamaClient.DEFAULT_MODEL_ID})",
     )
     parser.add_argument(
         "--endpoint",
@@ -77,6 +77,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-model",
         action="store_true",
         help="Skip Ollama and rely on deterministic repair/canonical sequence",
+    )
+    parser.add_argument(
+        "--prefer-canonical-repair",
+        action="store_true",
+        help=(
+            "Replace model output with the gold POWER-UP sequence when cues match "
+            "(evaluation only — not used by the GUI live path)"
+        ),
     )
     parser.add_argument(
         "--context-size",
@@ -126,7 +134,7 @@ def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
         client=client,
         cache_dir=cache_dir,
         use_model=not args.no_model,
-        prefer_canonical_repair=True,
+        prefer_canonical_repair=bool(args.prefer_canonical_repair),
         context_size=args.context_size,
     )
 

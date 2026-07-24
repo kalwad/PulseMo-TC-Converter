@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QSettings, QUrl, Qt
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
-    QCheckBox,
     QColorDialog,
     QComboBox,
     QFormLayout,
@@ -13,7 +12,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QSpinBox,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -47,7 +45,7 @@ class SettingsPage(ScrollPage):
 
         header = PageHeader(
             "Settings",
-            "Change the appearance or reset the sample workspace.",
+            "Appearance, local AI connection, logs, and product information.",
         )
         self.content_layout.addWidget(header)
 
@@ -62,7 +60,7 @@ class SettingsPage(ScrollPage):
         general_layout = QVBoxLayout(general)
         general_layout.setContentsMargins(12, 14, 12, 14)
         general_layout.setSpacing(16)
-        self.tabs.addTab(general, "Appearance && demo")
+        self.tabs.addTab(general, "Appearance && workspace")
 
         appearance = Card(margins=(18, 16, 18, 16), spacing=13)
         title = QHBoxLayout()
@@ -124,27 +122,19 @@ class SettingsPage(ScrollPage):
 
         behavior = Card(margins=(18, 16, 18, 16), spacing=12)
         behavior_title = QHBoxLayout()
-        workspace_title = make_label("Sample workspace", "sectionTitle")
-        workspace_title.setToolTip(
-            "Restore the prepared rows, review findings, progress, and run history."
-        )
+        workspace_title = make_label("Workspace", "sectionTitle")
+        workspace_title.setToolTip("Reset the current BMS or demo workspace snapshot.")
         workspace_title.setAccessibleDescription(workspace_title.toolTip())
         behavior_title.addWidget(workspace_title)
-        self.restore_workspace = QCheckBox("Restore the last workspace on launch")
-        self.restore_workspace.setChecked(True)
-        self.notifications = QCheckBox("Show success and warning notifications")
-        self.notifications.setChecked(True)
-        self.confirm_cancel = QCheckBox("Confirm before cancelling long operations")
-        self.confirm_cancel.setChecked(True)
-        for item in (self.restore_workspace, self.notifications, self.confirm_cancel):
-            item.setEnabled(False)
-            item.setToolTip("Shown as a future preference; not active in this UI prototype.")
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         reset = make_button(
-            "Reset demo workspace",
+            "Reset BMS workspace" if bms_mode else "Reset demo workspace",
             "danger",
             icon=themed_icon("fa6s.rotate-left", "#EF4444"),
             tooltip=(
-                "Return all demo rows, findings, progress, and run history "
+                "Reload the BMS workbook and clear conversion results."
+                if bms_mode
+                else "Return all demo rows, findings, progress, and run history "
                 "to their initial state."
             ),
         )
@@ -152,6 +142,15 @@ class SettingsPage(ScrollPage):
         behavior_title.addStretch(1)
         behavior_title.addWidget(reset)
         behavior.layout_.addLayout(behavior_title)
+        behavior.layout_.addWidget(
+            make_label(
+                "Reset clears Convert/Review results and reloads the workspace."
+                if bms_mode
+                else "Demo preferences such as restore-on-launch are not persisted in this build.",
+                "muted",
+                word_wrap=True,
+            )
+        )
         general_layout.addWidget(behavior)
         general_layout.addStretch()
 
@@ -163,31 +162,43 @@ class SettingsPage(ScrollPage):
 
         paths = Card(margins=(18, 16, 18, 16), spacing=12)
         paths_title = QHBoxLayout()
-        paths_heading = make_label("Planned application paths", "sectionTitle")
+        paths_heading = make_label("Local data paths", "sectionTitle")
         paths_heading.setToolTip(
-            "Deployment examples only; the application does not read these locations."
+            "Active locations used by Conversion Studio on this computer."
         )
         paths_heading.setAccessibleDescription(paths_heading.toolTip())
         paths_title.addWidget(paths_heading)
         paths_title.addStretch()
-        paths_title.addWidget(StatusBadge("NOT ACTIVE", "neutral"))
+        paths_title.addWidget(StatusBadge("ACTIVE", "success"))
         paths.layout_.addLayout(paths_title)
         path_form = QFormLayout()
         path_form.setSpacing(10)
         self.path_fields: dict[str, QLineEdit] = {}
+        from hil_test_case_converter.core.user_paths import (
+            audit_dir,
+            exports_dir,
+            logs_dir,
+        )
+
         for label, value in [
-            ("Templates", r"C:\ProgramData\HIL Converter\templates"),
-            ("Knowledge index", r"C:\ProgramData\HIL Converter\indexes\bms"),
-            ("Diagnostic logs", r"C:\ProgramData\HIL Converter\logs"),
-            ("Default exports", r"%USERPROFILE%\Documents\HIL Exports"),
+            ("Application logs", str(logs_dir() / "conversion-studio.log")),
+            ("Conversion audit", str(audit_dir())),
+            ("Default exports", str(exports_dir())),
+            (
+                "BMS workbook",
+                str(getattr(self.state, "input_workbook_path", "") or "(resolved at launch)"),
+            ),
         ]:
             edit = QLineEdit(value)
             edit.setReadOnly(True)
-            edit.setToolTip("Preview value; filesystem access is not implemented.")
-            edit.setAccessibleName(f"Planned {label.lower()} path")
+            edit.setToolTip(value)
+            edit.setAccessibleName(f"{label} path")
             self.path_fields[label] = edit
             path_form.addRow(label, edit)
         paths.layout_.addLayout(path_form)
+        open_logs = make_button("Open logs folder", "secondary")
+        open_logs.clicked.connect(self._open_logs_folder)
+        paths.layout_.addWidget(open_logs, 0, Qt.AlignmentFlag.AlignLeft)
         environment_layout.addWidget(paths)
 
         runtime = Card(margins=(18, 16, 18, 16), spacing=12)
@@ -229,24 +240,11 @@ class SettingsPage(ScrollPage):
             current_id = "qwen3:4b"
         self.model.setCurrentIndex(max(0, self.model.findData(current_id)))
         self.model.setAccessibleName("Local Qwen model")
-        self.logging = QComboBox()
-        self.logging.addItems(["Information", "Warning", "Debug (support only)"])
-        self.logging.setAccessibleName("Planned logging level")
-        self.context = QSpinBox()
-        self.context.setRange(4096, 131072)
-        self.context.setSingleStep(4096)
-        self.context.setValue(32768)
-        self.context.setSuffix(" tokens")
-        self.context.setAccessibleName("Planned model context size")
         self.endpoint.setToolTip(
             "Only http://127.0.0.1, localhost, or ::1 is accepted in this build."
         )
-        self.logging.setEnabled(False)
-        self.context.setEnabled(False)
         runtime_form.addRow("Ollama endpoint", self.endpoint)
         runtime_form.addRow("Model", self.model)
-        runtime_form.addRow("Logging level", self.logging)
-        runtime_form.addRow("Model context", self.context)
         runtime.layout_.addLayout(runtime_form)
         connection_actions = QHBoxLayout()
         connection_actions.addStretch(1)
@@ -263,24 +261,19 @@ class SettingsPage(ScrollPage):
         runtime.layout_.addLayout(connection_actions)
         environment_layout.insertWidget(0, runtime)
 
-        admin = Card(margins=(18, 16, 18, 16), spacing=11)
-        admin_title = make_label("Future administrator controls", "sectionTitle")
-        admin_title.setToolTip(
-            "Product-review controls only; authentication and permissions are not implemented."
+        support = Card(margins=(18, 16, 18, 16), spacing=11)
+        support.layout_.addWidget(make_label("Support & audit", "sectionTitle"))
+        support.layout_.addWidget(
+            make_label(
+                "Each Convert run writes a JSON audit file under the Documents/HIL Exports/audit "
+                "folder (OneDrive Documents when Windows redirects it). "
+                "Application logs are written under Documents/HIL Exports/logs. "
+                "This desktop app does not implement network authentication or multi-user roles.",
+                "muted",
+                word_wrap=True,
+            )
         )
-        admin_title.setAccessibleDescription(admin_title.toolTip())
-        admin.layout_.addWidget(admin_title)
-        for label in [
-            "Allow approved model updates",
-            "Allow knowledge-document administration",
-            "Enable support diagnostic bundle",
-        ]:
-            checkbox = QCheckBox(label)
-            checkbox.setChecked(label != "Enable support diagnostic bundle")
-            checkbox.setEnabled(False)
-            checkbox.setToolTip("Future control; not active in this prototype.")
-            admin.layout_.addWidget(checkbox)
-        environment_layout.addWidget(admin)
+        environment_layout.addWidget(support)
         environment_layout.addStretch()
 
         about = QWidget()
@@ -289,6 +282,7 @@ class SettingsPage(ScrollPage):
         about_layout.setSpacing(16)
         self.tabs.addTab(about, "About && licenses")
 
+        from hil_test_case_converter import __version__
         from hil_test_case_converter.ui.components import pulsemo_logo_pixmap
 
         product = Card(role="hero", horizontal=True, margins=(20, 18, 20, 18), spacing=16)
@@ -302,7 +296,7 @@ class SettingsPage(ScrollPage):
         product_text.setSpacing(2)
         product_title = make_label("Conversion Studio", "title")
         product_title.setToolTip(
-            "Pulsemo Conversion Studio · Version 0.1.0 · Python 3.11 · PySide6"
+            f"Pulsemo Conversion Studio · Version {__version__} · Python 3.11 · PySide6"
         )
         product_title.setAccessibleDescription(
             "Pulsemo Conversion Studio. Convert BMS procedures to company-standard TC2 "
@@ -311,7 +305,7 @@ class SettingsPage(ScrollPage):
         product_text.addWidget(product_title)
         product_text.addWidget(make_label("by Pulsemo", "caption"))
         product.layout_.addLayout(product_text, 1)
-        product.layout_.addWidget(StatusBadge("PULSEMO · 0.1.0", "info"))
+        product.layout_.addWidget(StatusBadge(f"PULSEMO · {__version__}", "info"))
         about_layout.addWidget(product)
 
         licenses = Card(margins=(18, 16, 18, 16), spacing=10)
@@ -321,8 +315,11 @@ class SettingsPage(ScrollPage):
             ("PyQtDarkTheme", "MIT"),
             ("QExtraWidgets", "MIT"),
             ("QtAwesome", "MIT · Font Awesome attribution applies"),
+            ("openpyxl", "MIT"),
+            ("PyYAML", "MIT"),
+            ("IBM Plex Sans / Mono", "SIL OFL 1.1 · bundled in assets/fonts"),
             ("Ollama (external)", "MIT repository · not bundled"),
-            ("Qwen3 14B (external)", "Apache 2.0 model · not bundled"),
+            ("Qwen3 (external)", "Model license · not bundled · pull via Ollama"),
             ("Nuitka", "Build-time license and binary exception apply"),
             ("Inno Setup", "Commercial distribution review required"),
         ]
@@ -374,8 +371,22 @@ class SettingsPage(ScrollPage):
             self._set_accent(color.name())
 
     def _reset_demo(self) -> None:
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         self.service.reset()
-        self._emit_toast("Demo workspace restored to its initial state.", "success")
+        if bms_mode:
+            self._emit_toast("BMS workspace reloaded; conversion results cleared.", "success")
+        else:
+            self._emit_toast("Demo workspace restored to its initial state.", "success")
+
+    def _open_logs_folder(self) -> None:
+        from hil_test_case_converter.core.user_paths import logs_dir
+
+        path = logs_dir()
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        if opened:
+            self._emit_toast(f"Opened logs folder · {path}", "info")
+        else:
+            self._emit_toast(f"Logs folder: {path}", "info")
 
     def _save_ai_connection(self) -> None:
         endpoint = self.endpoint.text().strip()

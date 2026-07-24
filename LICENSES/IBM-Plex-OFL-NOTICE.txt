@@ -1,0 +1,9 @@
+# IBM Plex Sans / IBM Plex Mono
+
+Copyright © IBM Corp. and other contributors.
+
+The OpenType fonts under assets/fonts/ are IBM Plex typefaces distributed under
+the SIL Open Font License 1.1. See LICENSES/SIL-OFL-1.1.txt for the full license
+text.
+
+Upstream: https://github.com/IBM/plex

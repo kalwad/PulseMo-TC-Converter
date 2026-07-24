@@ -6,7 +6,7 @@ import json
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
@@ -314,6 +314,9 @@ class DemoWorkflowService(QObject):
         self.state.export_succeeded = False
         self.state.last_export_path = ""
         self.state.set_conversion_completed(False)
+        self.state.conversion_failure_count = 0
+        self.state.last_conversion_id = ""
+        self.state.last_audit_path = ""
         self.state.proposed_steps = []
         self.state.issues = []
         self.state.compliance_summary = {
@@ -467,6 +470,7 @@ class DemoWorkflowService(QObject):
         self.state.proposed_steps = proposed
         self.state.issues = issues
         self.state.compliance_summary = summary
+        self.state.conversion_failure_count = len(failures)
         self.state.set_conversion_completed(True)
         self.state.steps_changed.emit()
         self.state.issues_changed.emit()
@@ -510,11 +514,44 @@ class DemoWorkflowService(QObject):
             progress=100,
             details={"total_seconds": total_seconds, "summary": summary},
         )
+
+        from hil_test_case_converter.core.audit import (
+            new_conversion_id,
+            write_conversion_audit,
+        )
+
+        conversion_id = new_conversion_id()
+        self.state.last_conversion_id = conversion_id
+        try:
+            audit_path = write_conversion_audit(
+                conversion_id=conversion_id,
+                model_id=str(data.get("model_id") or self.state.model_id),
+                workbook_path=str(getattr(self.state, "input_workbook_path", "")),
+                summary=summary,
+                timings=list(self.state.conversion_case_timings),
+                failures=failures,
+                total_seconds=total_seconds,
+            )
+            self.state.last_audit_path = str(audit_path)
+            self._add_activity(
+                "INFO",
+                f"Audit trail written · {audit_path.name}",
+                progress=100,
+                details={"audit_path": str(audit_path), "conversion_id": conversion_id},
+            )
+        except OSError as exc:
+            self._add_activity(
+                "WARNING",
+                f"Could not write conversion audit: {exc}",
+                progress=100,
+            )
+
         if failures:
             self.state.toast_requested.emit(
                 (
                     f"Conversion finished with {len(failures)} failed case(s). "
-                    f"{case_count} succeeded in {total_seconds:.1f}s — review carefully."
+                    f"{case_count} succeeded in {total_seconds:.1f}s — Export is blocked "
+                    "until Convert succeeds with no failures."
                 ),
                 "warning",
             )
@@ -901,9 +938,9 @@ class DemoWorkflowService(QObject):
             self.state.export_completed.emit(False, message)
             return False
 
-        path = output_path or str(
-            PureWindowsPath("C:/Users/Customer/Documents/BMS_Validation_Standardized.xlsx")
-        )
+        from hil_test_case_converter.core.user_paths import exports_dir
+
+        path = output_path or str(exports_dir() / "BMS_Validation_Standardized.xlsx")
         self.state.export_succeeded = True
         self.state.last_export_path = path
         message = f"Demo export simulation completed: {path}"
@@ -939,7 +976,9 @@ class DemoWorkflowService(QObject):
         )
         from hil_test_case_converter.pipeline.tc2_io import write_tc2_workbook
 
-        default_dir = Path.home() / "Documents" / "HIL Exports"
+        from hil_test_case_converter.core.user_paths import exports_dir
+
+        default_dir = exports_dir()
         path = Path(
             output_path
             or (default_dir / "BMS_Pack_Validation_Converted.xlsx")
@@ -971,8 +1010,12 @@ class DemoWorkflowService(QObject):
                             ),
                             "issue_count": int(getattr(self.state, "review_issue_count", 0))
                             + int(getattr(self.state, "critical_issue_count", 0)),
-                            "model_id": str(getattr(self.state, "model_id", "")),
-                        },
+                        "model_id": str(getattr(self.state, "model_id", "")),
+                        "conversion_id": str(
+                            getattr(self.state, "last_conversion_id", "") or ""
+                        ),
+                        "audit_path": str(getattr(self.state, "last_audit_path", "") or ""),
+                    },
                         indent=2,
                     ),
                     encoding="utf-8",

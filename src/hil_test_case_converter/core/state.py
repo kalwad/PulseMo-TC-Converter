@@ -75,6 +75,9 @@ class AppState(QObject):
         }
         self.workspace_mode = "demo"
         self.conversion_completed = False
+        self.conversion_failure_count = 0
+        self.last_conversion_id = ""
+        self.last_audit_path = ""
         self.conversion_case_timings: list[dict[str, object]] = []
         self.conversion_total_seconds = 0.0
         self.conversion_current_case = ""
@@ -105,6 +108,9 @@ class AppState(QObject):
             self.gold_steps = format_steps
             self.workspace_mode = "bms"
             self.conversion_completed = False
+            self.conversion_failure_count = 0
+            self.last_conversion_id = ""
+            self.last_audit_path = ""
             self.workspace_load_error = ""
             self.input_workbook_path = str(default_bms_input())
             self.current_action = (
@@ -117,6 +123,9 @@ class AppState(QObject):
             self.gold_steps = []
             self.workspace_mode = "bms"
             self.conversion_completed = False
+            self.conversion_failure_count = 0
+            self.last_conversion_id = ""
+            self.last_audit_path = ""
             self.workspace_load_error = str(exc)
             self.input_workbook_path = ""
             self.current_action = f"BMS workbook failed to load: {exc}"
@@ -281,6 +290,11 @@ class AppState(QObject):
         blockers: list[str] = []
         if self.workspace_mode == "bms" and not self.conversion_completed:
             blockers.append("Run Convert so live Qwen can build TC2 steps.")
+        if self.workspace_mode == "bms" and int(getattr(self, "conversion_failure_count", 0) or 0) > 0:
+            blockers.append(
+                "One or more cases failed during Convert — re-run Convert without failed cases, "
+                "or fix Ollama/model errors first."
+            )
         if not self.proposed_steps:
             blockers.append("No proposed TC2 steps are available.")
         if self.selected_row_count <= 0:
@@ -517,6 +531,9 @@ class AppState(QObject):
             self.accuracy_percent = 0.0
             self.workspace_mode = "demo"
             self.conversion_completed = True
+            self.conversion_failure_count = 0
+            self.last_conversion_id = ""
+            self.last_audit_path = ""
             self._apply_fixture(fixture, emit=True)
             return
         if self.workspace_mode == "bms":
@@ -524,6 +541,9 @@ class AppState(QObject):
             self.accuracy_percent = 0.0
             self.conversion_case_timings = []
             self.conversion_total_seconds = 0.0
+            self.conversion_failure_count = 0
+            self.last_conversion_id = ""
+            self.last_audit_path = ""
             self._load_bms_workspace(emit=False)
             self.source_rows_changed.emit()
             self.steps_changed.emit()
@@ -546,6 +566,9 @@ class AppState(QObject):
         self.workspace_mode = "demo"
         self.workspace_load_error = ""
         self.conversion_completed = True
+        self.conversion_failure_count = 0
+        self.last_conversion_id = ""
+        self.last_audit_path = ""
         self._apply_fixture(build_demo_fixture(), emit=True)
 
     def _emit_eligibility_if_changed(self, *, force: bool = False) -> None:

@@ -131,9 +131,9 @@ def test_bms_workspace_has_no_fake_history() -> None:
 
 def test_domain_registry_and_bms_config() -> None:
     registry = get_default_registry()
-    assert "bms" in registry.keys()
-    assert "charging" in registry.keys()
-    assert "adas" in registry.keys()
+    assert registry.keys() == ("bms",)
+    stubs = get_default_registry(include_stubs=True)
+    assert set(stubs.keys()) == {"adas", "bms", "charging"}
     config = load_domain_config(registry.get("bms"))
     assert "xILWrite" in config.function_names
     assert "VCUPowerSupply" in config.canonical_variables
@@ -169,10 +169,17 @@ def test_repair_uses_canonical_for_power_up_cases() -> None:
 
 
 def test_no_model_pipeline_matches_gold(tmp_path: Path) -> None:
+    """Evaluation path: canonical repair reproduces gold without calling Ollama."""
+
     manifest = load_manifest(MANIFEST)
     cases = load_cases_for_manifest(BMS_INPUT, manifest)
     config = load_domain_config(get_default_registry().get("bms"))
-    converter = QwenConverter(config, use_model=False, cache_dir=tmp_path / "cache")
+    converter = QwenConverter(
+        config,
+        use_model=False,
+        prefer_canonical_repair=True,
+        cache_dir=tmp_path / "cache",
+    )
 
     blocks = [
         TestCaseBlock(tc_id=result.output_tc_id, steps=result.steps)

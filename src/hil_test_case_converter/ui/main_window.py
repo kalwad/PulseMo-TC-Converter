@@ -11,7 +11,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QResizeEvent
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -78,25 +78,25 @@ class MainWindow(QMainWindow):
 
     NAV_DESCRIPTIONS = {
         "dashboard": "See workspace status and recommended next actions",
-        "input": "Preview the sample workbook and choose source rows",
+        "input": "Preview the workbook and choose source cases",
         "configuration": "Choose output details and conversion options",
         "libraries": "Inspect approved TC2 functions and BMS variables",
         "ai_rag": "Check the local Qwen model and supporting documents",
-        "conversion": "Run or cancel the non-blocking sample conversion",
-        "review": "Compare proposed output and resolve sample findings",
-        "export": "Check readiness and simulate the final export",
-        "settings": "Change appearance and prototype preferences",
+        "conversion": "Run or cancel the live conversion",
+        "review": "Compare proposed output and resolve findings",
+        "export": "Check readiness and write the TC2 workbook",
+        "settings": "Change appearance, paths, and local AI connection",
     }
 
     ROUTE_CONTEXT = {
         "dashboard": "Workspace overview and recommended next actions",
-        "input": "Choose the source rows to include",
+        "input": "Choose the source cases to include",
         "configuration": "Set the report, template, and conversion options",
         "libraries": "Approved functions, variables, and engineering rules",
-        "ai_rag": "AI simulation and supporting-document status",
-        "conversion": "Run the sample conversion and monitor each stage",
+        "ai_rag": "Local Qwen connection and supporting-document status",
+        "conversion": "Run live conversion and monitor each stage",
         "review": "Compare, correct, and approve the proposed output",
-        "export": "Confirm readiness and preview the output package",
+        "export": "Confirm readiness and write the output package",
         "settings": "Appearance, paths, runtime, and product information",
     }
 
@@ -145,7 +145,8 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle("Conversion Studio")
         self.setObjectName("mainWindow")
-        self.setMinimumSize(1180, 700)
+        # Soft enough for common Windows laptops at 125–150% DPI (logical ~1024–1280).
+        self.setMinimumSize(1024, 640)
         self.resize(1440, 900)
 
         root = QWidget()
@@ -349,7 +350,7 @@ class MainWindow(QMainWindow):
         layout.addStretch(1)
 
         self.domain_badge = StatusBadge("BMS workspace", "info")
-        self.domain_badge.setToolTip("The active demonstration engineering domain")
+        self.domain_badge.setToolTip("The active engineering domain for this workspace")
         layout.addWidget(self.domain_badge)
         self.model_badge = StatusBadge("Local AI · Ready", "neutral")
         self.model_badge.setToolTip(
@@ -749,10 +750,10 @@ class MainWindow(QMainWindow):
             self.status_mode.setText("SAMPLE DATA · LOCAL UI")
             self.mode_badge.set_status("warning", "DEMO MODE")
             self.mode_badge.setToolTip(
-                "Demonstration workspace using prepared sample data only."
+                "Demo workspace using prepared sample data only (not live BMS conversion)."
             )
             self.mode_badge.setAccessibleDescription(
-                "Demonstration workspace using prepared sample data."
+                "Demo workspace using prepared sample data only."
             )
         self._refresh_workflow_guide()
 
@@ -831,7 +832,7 @@ class MainWindow(QMainWindow):
             )
 
     def _update_responsive_mode(self, width: int, height: int | None = None) -> None:
-        compact = width < 1350
+        compact = width < 1180
         if height is None:
             height = self.height()
         self.domain_badge.hide()
@@ -850,14 +851,22 @@ class MainWindow(QMainWindow):
             return
         self._compact_shell = compact
         self.workflow_hint.hide()
-        self.demo_banner_copy.setText(
-            "Sample input loaded · local Qwen available · no company files or Excel export"
-            if compact
-            else "Prepared sample input and review proposal · no company workbook is read · "
-            "local Qwen available · no Excel export"
-        )
+        if getattr(self.state, "workspace_mode", "demo") != "bms":
+            self.demo_banner_copy.setText(
+                "Sample input loaded · local Qwen available · no company files or Excel export"
+                if compact
+                else "Prepared sample input and review proposal · no company workbook is read · "
+                "local Qwen available · no Excel export"
+            )
         for button in self._workflow_buttons.values():
             button.set_compact(True)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        # Native HWND exists after show — sync Windows 11 title bar to theme.
+        self.theme_manager._sync_windows_chrome(
+            self.theme_manager.effective_mode == "dark"
+        )
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         self._update_responsive_mode(event.size().width(), event.size().height())

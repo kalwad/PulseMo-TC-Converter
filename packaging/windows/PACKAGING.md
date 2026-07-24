@@ -1,22 +1,28 @@
 # Windows packaging
 
-This kit creates an installed, standalone Windows application. It deliberately
-does not use Nuitka one-file mode.
+This kit creates an installed, standalone Windows 11 application for
+**Conversion Studio** by Pulsemo. It deliberately does not use Nuitka one-file
+mode (so `assets/fonts` and workbooks remain real files beside the exe).
 
 ## Outputs
 
 ```text
 dist/HILTestCaseConverter.dist/
-dist/HIL_Test_Case_Converter_Setup_0.1.0.exe
+dist/Conversion_Studio_Setup_1.0.0.exe
 ```
 
-No executable has been built or validated in the macOS source workspace.
+No executable has been built or validated in the macOS source workspace — run
+this kit on a Windows 11 x64 machine before any customer hand-off.
 
 The build copies these runtime data files into the distributable:
 
+- `assets/**` including IBM Plex fonts and logos (required for Windows UI parity)
 - `workbooks/BMS_Test_Procedures_LB_6B_CR7.xlsx`
 - `workbooks/TC2.xlsx`
 - `hil_test_case_converter/domains/**` (YAML + prompts)
+
+The build **fails** if IBM Plex fonts, the Pulsemo logo, or `qwindows.dll` are
+missing from the standalone folder.
 
 If the BMS workbook is missing at runtime, the app stays in BMS mode and blocks
 Convert with an error — it does **not** silently fall back to Demo Mode.
@@ -29,6 +35,7 @@ Convert with an error — it does **not** silently fall back to Demo Mode.
 - Microsoft C++ Build Tools with the x64 compiler and `dumpbin`
 - Inno Setup 6.7, with `ISCC.exe` available on `PATH` or in its default folder
 - Network access for the first dependency/compiler-tool download
+- Local Ollama + an approved Qwen model on the test machine (runtime dependency)
 
 Run the build from an **x64 Native Tools Command Prompt for VS** when possible,
 then invoke PowerShell from that prompt. This ensures `dumpbin` and the compiler
@@ -77,37 +84,42 @@ Useful variants:
 The script creates `.venv-build`, installs the project with the `dev` and
 `packaging` extras, runs tests, deploys through `pyside6-deploy` in standalone
 mode, normalizes the output directory, copies the notices and exact installed
-Python license, and invokes Inno Setup.
+Python license, verifies fonts/logo/platform plugin, and invokes Inno Setup.
 
 `packaging/windows/pysidedeploy.spec` is copied to `build/windows` before use
 because `pyside6-deploy` updates its configuration. The checked-in file is not
 modified.
 
-## Release validation
+## Windows UI parity checklist (non-negotiable)
 
-Test the installer on a clean Windows 11 x64 standard-user account:
+Validate on a clean Windows 11 x64 standard-user account at **100%, 125%, and
+150%** display scaling, in **dark / light / system** themes:
 
-1. Confirm installation does not request administrator elevation.
-2. Launch from the Start menu and optional desktop shortcut.
-3. Exercise every page in dark, light, and System modes.
-4. Verify QExtraWidgets filters and the standard-table fallback.
-5. Run conversion cancellation/restart and both blocked and allowed export paths.
-6. Confirm settings persist after restart.
-7. Verify the application launches without Python installed.
-8. Confirm `platforms/qwindows.dll`, notices, and license files are installed.
-9. Uninstall and confirm the per-user application directory is removed.
-10. Scan and sign the final installer under the company's release process.
+1. Installer does not require administrator elevation.
+2. Launch from Start menu **and** Explorer (working directory may differ).
+3. Confirm typography is **IBM Plex Sans** (not a sudden Segoe-only look). Settings
+   → About should list IBM Plex; logs should not warn about missing fonts.
+4. Sidebar brand, tables, badges, and metric numbers look dense and aligned —
+   no clipped QExtraWidgets filter buttons.
+5. Window fits a 1366×768 laptop at 125% (minimum size is 1024×640 logical).
+6. Dark theme: title bar follows immersive dark mode on Windows 11.
+7. Convert → Review → Export writes under the real Documents folder (including
+   OneDrive-redirected Documents when present).
+8. Audit JSON + `conversion-studio.log` appear under `Documents\HIL Exports\`.
+9. Uninstall removes the per-user application directory.
+10. Sign the installer (Authenticode) before any external distribution.
 
 ## Distribution gates
 
-- Replace demo-only version metadata if the release version changes.
-- Regenerate when needed and visually inspect `assets/app_icon.ico`.
+- Product/file versions must stay aligned at **1.0.0** (app, Inno, Nuitka metadata).
+- Regenerate and visually inspect `assets/app_icon.ico`.
 - Review the actual built distribution with `pip list`, Nuitka's compilation
   report, and a software-composition-analysis tool.
 - Retain Qt/PySide6 LGPL relinking/replacement rights and provide the required
   notices and corresponding-source offer, or use an appropriate commercial Qt
   license.
-- Obtain company legal approval for the final dependency inventory.
+- Obtain company legal approval for the final dependency inventory (including
+  bundled IBM Plex OFL fonts).
 - Review Inno Setup's then-current commercial-use terms and purchase the
   requested license before customer distribution when applicable.
 - Apply Authenticode signing and test SmartScreen reputation; signing is not

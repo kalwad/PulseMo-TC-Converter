@@ -310,7 +310,11 @@ class DashboardPage(QWidget):
         table.verticalHeader().hide()
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         table.setMinimumHeight(170)
-        table.setAccessibleName("Recent simulated conversion runs")
+        table.setAccessibleName(
+            "Recent conversion runs"
+            if getattr(self.state, "workspace_mode", "") == "bms"
+            else "Recent simulated conversion runs"
+        )
         layout.addWidget(table, 1)
         self._refresh_runs()
         return card
@@ -419,14 +423,20 @@ class DashboardPage(QWidget):
         title.setProperty("role", "sectionTitle")
         layout.addWidget(title)
 
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         actions = (
-            ("Import workbook", "Review the prepared sample input"),
-            ("Configure run", "Choose rows and output details"),
+            (
+                "Import workbook",
+                "Select BMS cases from the loaded workbook"
+                if bms_mode
+                else "Review the prepared sample input",
+            ),
+            ("Configure run", "Choose cases and output details"),
             ("Review mappings", "Check suggestions and resolve issues"),
         )
         for label, detail in actions:
             visible_label = {
-                "Import workbook": "Open sample input",
+                "Import workbook": "Open BMS input" if bms_mode else "Open sample input",
                 "Configure run": "Set up conversion",
                 "Review mappings": "Review proposed steps",
             }[label]
@@ -448,7 +458,12 @@ class DashboardPage(QWidget):
                     return
                 except TypeError:
                     pass
-        _toast(self.state, f"{label} is ready in Demo Mode.", "info")
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
+        _toast(
+            self.state,
+            f"{label} is ready." if bms_mode else f"{label} is ready in Demo Mode.",
+            "info",
+        )
 
     @staticmethod
     def _length(value: Any, fallback: int) -> int:

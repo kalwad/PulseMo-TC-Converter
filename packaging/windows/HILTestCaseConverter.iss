@@ -1,26 +1,29 @@
-#define MyAppName "HIL Test Case Converter"
+#define MyAppName "Conversion Studio"
+#define MyAppPublisher "Pulsemo"
 #define MyAppExeName "HILTestCaseConverter.exe"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "1.0.0"
 #define MyAppId "{{A0389147-0FE3-41DD-83A9-7F819DA1C371}"
 
 [Setup]
 AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
 AppVerName={#MyAppName} {#MyAppVersion}
-VersionInfoVersion=0.1.0.0
+VersionInfoVersion=1.0.0.0
+VersionInfoCompany={#MyAppPublisher}
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
-VersionInfoDescription={#MyAppName} installer
-DefaultDirName={localappdata}\Programs\HIL Test Case Converter
-DefaultGroupName=HIL Test Case Converter
+VersionInfoDescription={#MyAppName} by {#MyAppPublisher}
+DefaultDirName={localappdata}\Programs\Pulsemo\Conversion Studio
+DefaultGroupName=Pulsemo Conversion Studio
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 OutputDir=..\..\dist
-OutputBaseFilename=HIL_Test_Case_Converter_Setup_0.1.0
+OutputBaseFilename=Conversion_Studio_Setup_1.0.0
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -48,11 +51,11 @@ Source: "..\..\dist\HILTestCaseConverter.dist\*"; DestDir: "{app}"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\HIL Test Case Converter"; Filename: "{app}\{#MyAppExeName}"; \
+Name: "{group}\Conversion Studio"; Filename: "{app}\{#MyAppExeName}"; \
     WorkingDir: "{app}"
-Name: "{autodesktop}\HIL Test Case Converter"; Filename: "{app}\{#MyAppExeName}"; \
+Name: "{autodesktop}\Conversion Studio"; Filename: "{app}\{#MyAppExeName}"; \
     WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch HIL Test Case Converter"; \
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch Conversion Studio"; \
     Flags: nowait postinstall skipifsilent

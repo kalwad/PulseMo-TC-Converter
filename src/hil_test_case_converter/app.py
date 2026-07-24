@@ -6,12 +6,14 @@ from collections.abc import Sequence
 from PySide6.QtCore import QCoreApplication, QSettings, Qt, QTimer
 from PySide6.QtWidgets import QApplication
 
+from .core.logging_setup import configure_logging
 from .core.ollama_service import OllamaClient, OllamaModelService
 from .core.services import DemoWorkflowService
 from .core.state import AppState
 from .ui.components import build_app_icon
 from .ui.main_window import MainWindow
 from .ui.theme import ThemeManager
+from . import __version__
 
 ORGANIZATION_NAME = "Pulsemo"
 APPLICATION_NAME = "Conversion Studio"
@@ -26,9 +28,10 @@ def create_application(
 ) -> tuple[QApplication, MainWindow]:
     """Create the application graph without starting the event loop."""
 
+    configure_logging()
     QCoreApplication.setOrganizationName(ORGANIZATION_NAME)
     QCoreApplication.setApplicationName(APPLICATION_NAME)
-    QCoreApplication.setApplicationVersion("0.1.0")
+    QCoreApplication.setApplicationVersion(__version__)
     existing_app = QApplication.instance()
     if existing_app is None:
         QApplication.setHighDpiScaleFactorRoundingPolicy(

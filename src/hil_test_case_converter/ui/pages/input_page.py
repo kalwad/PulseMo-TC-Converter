@@ -67,13 +67,11 @@ class _DemoDropZone(QFrame):
         self.setMinimumHeight(82)
         self.setMaximumHeight(96)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName("Prepared sample workbook area")
+        self.setAccessibleName("Workbook area")
         self.setAccessibleDescription(
-            "Press Enter or Space to learn why customer file browsing is disabled in Demo Mode."
+            "Press Enter or Space for workbook details."
         )
-        self.setToolTip(
-            "Customer file browsing is disabled until supported input formats are defined."
-        )
+        self.setToolTip("Loaded workbook details for this workspace.")
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(18, 12, 18, 12)
@@ -96,19 +94,25 @@ class _DemoDropZone(QFrame):
         self.browse = QPushButton("Why sample data?")
         self.browse.setProperty("role", "secondary")
         self.browse.setProperty("compact", True)
-        self.browse.setAccessibleName("Explain sample workbook and file browsing")
+        self.browse.setAccessibleName("Workbook details")
         self.browse.clicked.connect(self.activated.emit)
         layout.addWidget(self.icon)
         layout.addWidget(self.title, 1)
         layout.addWidget(self.browse, 0, Qt.AlignmentFlag.AlignVCenter)
 
-    def set_workspace_copy(self, *, gold: bool, detail: str) -> None:
+    def set_workspace_copy(self, *, live: bool, detail: str) -> None:
         self.title.setText(
-            "BMS workbook loaded"
-            if gold
-            else "Prepared sample workbook is ready"
+            "BMS workbook loaded" if live else "Prepared sample workbook is ready"
         )
-        self.browse.setText("Workbook details" if gold else "Why sample data?")
+        self.browse.setText("Workbook details" if live else "Why sample data?")
+        self.setAccessibleName(
+            "BMS workbook area" if live else "Prepared sample workbook area"
+        )
+        self.setAccessibleDescription(
+            "Press Enter or Space for workbook details."
+            if live
+            else "Press Enter or Space to learn why customer file browsing is disabled in Demo Mode."
+        )
         self.detail.setText(detail)
         self.title.setToolTip(detail)
         self.title.setAccessibleDescription(detail)
@@ -301,10 +305,13 @@ class InputPage(QWidget):
 
     def _heading(self) -> QHBoxLayout:
         row = QHBoxLayout()
+        live_mode = getattr(self.state, "workspace_mode", "demo") in {"bms", "gold"}
         title = QLabel("Source data")
         title.setProperty("role", "pageTitle")
         title.setToolTip(
-            "Review the prepared example and choose which rows to include."
+            "Review the loaded BMS workbook and choose which cases to convert."
+            if live_mode
+            else "Review the prepared example and choose which rows to include."
         )
         title.setAccessibleDescription(title.toolTip())
         row.addWidget(title)
@@ -330,7 +337,8 @@ class InputPage(QWidget):
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(7)
 
-        title = QLabel("About this sample")
+        live_mode = getattr(self.state, "workspace_mode", "demo") in {"bms", "gold"}
+        title = QLabel("About this workbook" if live_mode else "About this sample")
         title.setProperty("role", "sectionTitle")
         layout.addWidget(title)
 
@@ -471,11 +479,18 @@ class InputPage(QWidget):
         layout.setSpacing(12)
 
         top = QHBoxLayout()
-        title = QLabel("Sample source rows")
+        live_mode = getattr(self.state, "workspace_mode", "demo") in {"bms", "gold"}
+        title = QLabel("Source cases" if live_mode else "Sample source rows")
         title.setProperty("role", "sectionTitle")
-        title.setToolTip("Read-only preview of the prepared sample rows.")
+        title.setToolTip(
+            "Read-only preview of cases loaded from the BMS workbook."
+            if live_mode
+            else "Read-only preview of the prepared sample rows."
+        )
         self.preview_detail = QLabel(
-            "Read-only preview · all 126 prepared sample rows"
+            "Read-only preview · BMS cases"
+            if live_mode
+            else "Read-only preview · all 126 prepared sample rows"
         )
         self.preview_detail.setProperty("role", "muted")
         self.preview_detail.hide()
@@ -518,8 +533,11 @@ class InputPage(QWidget):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setMinimumHeight(250)
         self.table.setAccessibleName("Source workbook row preview")
+        live_mode = getattr(self.state, "workspace_mode", "demo") in {"bms", "gold"}
         self.table.setAccessibleDescription(
-            "Select one or more sample rows to use the highlighted-row scope option."
+            "Select one or more cases to use the highlighted-row scope option."
+            if live_mode
+            else "Select one or more sample rows to use the highlighted-row scope option."
         )
         self.table.setToolTip(
             "Select one or more rows, then choose “Use highlighted preview rows” above."
@@ -630,10 +648,10 @@ class InputPage(QWidget):
         else:
             self.start_spin.setValue(min(max(self.start_spin.value(), low), high))
             self.end_spin.setValue(min(max(self.end_spin.value(), low), high))
-        gold_mode = getattr(self.state, "workspace_mode", "demo") == "gold"
+        live_mode = getattr(self.state, "workspace_mode", "demo") in {"bms", "gold"}
         workbook = str(getattr(self.state, "workbook_name", "workbook"))
         worksheet = str(getattr(self.state, "worksheet_name", "sheet"))
-        if gold_mode:
+        if live_mode:
             detail = f"{workbook} · {worksheet} · {count} BMS cases"
             self.preview_detail.setText(
                 f"Read-only preview · {count} BMS cases from {workbook}"
@@ -643,7 +661,7 @@ class InputPage(QWidget):
             self.preview_detail.setText(
                 f"Read-only preview · {count} populated rows from {workbook}"
             )
-        self.sample_drop.set_workspace_copy(gold=gold_mode, detail=detail)
+        self.sample_drop.set_workspace_copy(live=live_mode, detail=detail)
         accuracy = getattr(self.state, "accuracy_percent", None)
         if "File" in getattr(self, "meta_labels", {}):
             self.meta_labels["File"].setText(workbook)
@@ -651,9 +669,9 @@ class InputPage(QWidget):
                 self.meta_labels["Selected sheet"].setText(worksheet)
             if "Populated rows" in self.meta_labels:
                 self.meta_labels["Populated rows"].setText(
-                    f"{count} gold-mapped cases" if gold_mode else f"{count} populated rows"
+                    f"{count} BMS cases" if live_mode else f"{count} populated rows"
                 )
-            if "Structure" in self.meta_labels and gold_mode and accuracy is not None:
+            if "Structure" in self.meta_labels and live_mode and accuracy is not None:
                 self.meta_labels["Structure"].setText(
                     f"Accuracy vs TC2.xlsx · {float(accuracy):.2f}%"
                 )
@@ -763,9 +781,14 @@ class InputPage(QWidget):
             self.state.set_selected_rows(selected, mode="highlighted")
         else:
             self.state.set_all_rows_selected(True)
+        live_mode = getattr(self.state, "workspace_mode", "demo") in {"bms", "gold"}
         _toast(
             self.state,
-            f"{self.selection_count.text()} in the demo readiness summary.",
+            (
+                f"{self.selection_count.text()} ready for Convert."
+                if live_mode
+                else f"{self.selection_count.text()} ready for the guided workflow."
+            ),
             "success",
         )
 

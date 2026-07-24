@@ -83,22 +83,22 @@ DARK_TOKENS = ThemeTokens(
 
 
 def _font_dir() -> Path:
-    here = Path(__file__).resolve()
-    candidates = [
-        here.parents[3] / "assets" / "fonts",
-        Path.cwd() / "assets" / "fonts",
-    ]
-    for path in candidates:
-        if path.is_dir():
-            return path
-    return candidates[0]
+    from hil_test_case_converter.ui.assets import fonts_dir
+
+    resolved = fonts_dir()
+    if resolved is not None and resolved.is_dir():
+        return resolved
+    return Path.cwd() / "assets" / "fonts"
 
 
 def register_application_fonts() -> str:
     """Load bundled IBM Plex and return the family name for QSS."""
 
+    import logging
+
     font_dir = _font_dir()
     loaded_families: list[str] = []
+    missing = 0
     for filename in (
         "IBMPlexSans-Regular.otf",
         "IBMPlexSans-Text.otf",
@@ -110,12 +110,18 @@ def register_application_fonts() -> str:
     ):
         path = font_dir / filename
         if not path.is_file():
+            missing += 1
             continue
         font_id = QFontDatabase.addApplicationFont(str(path))
         if font_id >= 0:
             loaded_families.extend(QFontDatabase.applicationFontFamilies(font_id))
     if any("IBM Plex Sans" in family for family in loaded_families):
         return "IBM Plex Sans"
+    logging.getLogger(__name__).warning(
+        "IBM Plex fonts unavailable from %s (%s file(s) missing); using Segoe UI.",
+        font_dir,
+        missing,
+    )
     return "Segoe UI"
 
 
@@ -177,7 +183,15 @@ class ThemeManager(QObject):
         palette.setColor(QPalette.ColorRole.Highlight, QColor(self.accent))
         palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(self.tokens.text_faint))
         self._app.setPalette(palette)
+        self._sync_windows_chrome(effective == "dark")
         self.changed.emit(self.mode, self.accent)
+
+    def _sync_windows_chrome(self, dark: bool) -> None:
+        from hil_test_case_converter.ui.windows_chrome import apply_windows_title_bar_theme
+
+        for widget in self._app.topLevelWidgets():
+            if widget.isWindow() and widget.winId():
+                apply_windows_title_bar_theme(widget, dark=dark)
 
     @staticmethod
     def _build_qss(t: ThemeTokens, accent: str, font_family: str) -> str:
@@ -197,7 +211,7 @@ class ThemeManager(QObject):
         warning_soft = "rgba(183, 121, 31, 0.14)"
         danger_soft = "rgba(197, 48, 48, 0.12)"
         info_soft = "rgba(43, 108, 176, 0.12)"
-        monospace = '"IBM Plex Mono", "Menlo", "Cascadia Mono", monospace'
+        monospace = '"IBM Plex Mono", "Cascadia Mono", "Consolas", "Courier New", monospace'
         return f"""
         * {{
             font-family: "{font_family}";
@@ -390,7 +404,7 @@ class ThemeManager(QObject):
         QLabel[role="metricValue"] {{
             font-size: 28px;
             font-weight: 600;
-            letter-spacing: -0.6px;
+            letter-spacing: -0.2px;
         }}
         QLabel[role="metricLabel"] {{
             color: {t.text_muted};
@@ -531,7 +545,7 @@ class ThemeManager(QObject):
             border-radius: 6px;
             padding: 3px 9px;
             font-size: 10.5px;
-            font-weight: 650;
+            font-weight: 600;
             letter-spacing: 0.2px;
         }}
         QLabel[role="badge"][status="success"],

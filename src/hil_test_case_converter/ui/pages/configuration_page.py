@@ -177,12 +177,10 @@ class ConfigurationPage(QWidget):
         form.setVerticalSpacing(12)
 
         self.domain = QComboBox()
-        self.domain.addItems(
-            [
-                "Battery Management System (BMS)",
-                "Vehicle Control Unit (VCU)",
-                "Generic xIL",
-            ]
+        self.domain.addItems(["Battery Management System (BMS)"])
+        self.domain.setEnabled(False)
+        self.domain.setToolTip(
+            "v1 ships BMS only. ADAS/Charging packs are not available in this release."
         )
         self.domain.setAccessibleName("Engineering domain")
 
@@ -247,7 +245,12 @@ class ConfigurationPage(QWidget):
         divider.setProperty("role", "divider")
         layout.addWidget(divider)
 
-        self.preflight_result = QLabel("Ready for the sample conversion.")
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
+        self.preflight_result = QLabel(
+            "Ready for live Qwen conversion."
+            if bms_mode
+            else "Ready to continue when setup is complete."
+        )
         self.preflight_result.setProperty("role", "callout")
         self.preflight_result.setProperty("status", "success")
         self.preflight_result.setWordWrap(True)
@@ -412,9 +415,15 @@ class ConfigurationPage(QWidget):
             _toast(self.state, self.preflight_result.text(), "error")
             return False
         self._apply_session_configuration()
+        count = len(self._selected_row_numbers())
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         _toast(
             self.state,
-            f"Setup confirmed for {len(self._selected_row_numbers())} sample rows.",
+            (
+                f"Setup confirmed for {count} selected case(s)."
+                if bms_mode
+                else f"Setup confirmed for {count} selected row(s)."
+            ),
             "success",
         )
         return True
@@ -453,7 +462,14 @@ class ConfigurationPage(QWidget):
 
     def _save_configuration(self) -> None:
         self._apply_session_configuration()
-        _toast(self.state, "Setup saved for this demo session.", "success")
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
+        _toast(
+            self.state,
+            "Setup saved for this session."
+            if bms_mode
+            else "Setup saved for this workspace session.",
+            "success",
+        )
 
     def _refresh_from_state(self, *_: Any) -> None:
         self._update_summary()

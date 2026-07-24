@@ -3,7 +3,11 @@
 Desktop app that converts customer **BMS Excel test procedures** into company
 **TC2** layout using a **local Qwen model** via [Ollama](https://ollama.com/).
 
-Brand: **Pulsemo** · Product: **Conversion Studio** · Version: `0.1.0`
+Brand: **Pulsemo** · Product: **Conversion Studio** · Version: `1.0.0`
+
+**What 1.0.0 means:** BMS-only supervised local conversion is production-hardened
+(audit trail, export gate on failures, file logs, no stub domains in the GUI).
+It does **not** mean a signed Windows installer or unattended fleet deployment.
 
 ---
 
@@ -15,6 +19,7 @@ Brand: **Pulsemo** · Product: **Conversion Studio** · Version: `0.1.0`
 4. Applies light deterministic repair (arity, aliases, waits, revert)
 5. Lets you **Review** company-standard naming/compliance (not “gold accuracy”)
 6. **Exports** a real TC2-layout `.xlsx` (+ optional `.compliance.json`)
+7. Writes a **conversion audit JSON** under `Documents/HIL Exports/audit/`
 
 It is **not** a universal “any company Excel” converter. Input must be
 BMS-shaped (recognized headers). Output is the fixed TC2 / xIL step layout.
@@ -69,21 +74,21 @@ Convert** with an error. It does **not** silently fall back to Demo Mode.
 ```
 src/hil_test_case_converter/
   app.py                 # GUI entry (BMS Mode)
-  core/                  # AppState, services, live conversion worker, paths
+  core/                  # AppState, services, audit, logging, live worker
   pipeline/              # BMS reader, Qwen converter, repair, TC2 I/O
   domains/bms/           # functions.yaml, variables.yaml, prompts, rules
-  domains/adas|charging/ # stubs (not implemented)
+  domains/adas|charging/ # stubs (dev-only via include_stubs; not in GUI)
   ui/                    # PySide6 shell + pages
 ```
 
 **Data flow:** Excel → `NormalizedTestCase` → `QwenConverter` (Ollama JSON schema)
-→ `repair_steps` → Review/compliance → `write_tc2_workbook`.
+→ `repair_steps` → Review/compliance → `write_tc2_workbook` → audit JSON.
 
 **Important flags**
 
 - GUI live path: `prefer_canonical_repair=False` (real model output + light repair)
-- CLI `pipeline/run.py` historically used canonical repair for gold scoring — do
-  not treat CLI gold % as free-form Qwen quality
+- CLI `pipeline/run.py` defaults the same; pass `--prefer-canonical-repair` only
+  for evaluation — do not treat CLI gold % as free-form Qwen quality
 
 ---
 
@@ -121,15 +126,23 @@ Required files:
 Search order (`HIL_DATA_DIR`, exe dir, repo root, `workbooks/`, `assets/workbooks/`).
 Windows packaging copies both into `workbooks/` next to the executable.
 
+Runtime outputs (created on use):
+
+| Path | Contents |
+|------|----------|
+| `Documents/HIL Exports/` | TC2 exports |
+| `Documents/HIL Exports/audit/` | Per-Convert JSON audit trail |
+| `Documents/HIL Exports/logs/conversion-studio.log` | Rotating application log |
+
 ---
 
 ## Workflow (BMS Mode)
 
 1. **Input** — select cases (default preselects 10 Impact Response cases; all sheets load)
-2. **Configure** — readiness / naming
+2. **Configure** — BMS readiness / naming (domain is fixed to BMS)
 3. **Convert** — live Qwen per case; cancel interrupts the Ollama stream
 4. **Review** — company-standard compliance (functions/signals); Review locked until Convert finishes
-5. **Export** — writes real TC2 `.xlsx`; optional `.compliance.json` sidecar
+5. **Export** — writes real TC2 `.xlsx`; **blocked if any case failed** during Convert
 
 Secondary pages (Dashboard, Libraries, AI & Knowledge, Settings) support the
 workflow; Libraries show the live BMS YAML function list in BMS Mode.
@@ -143,7 +156,8 @@ workflow; Libraries show the live BMS YAML function list in BMS Mode.
 - **Converting all ~685 cases is not practical** in one run (hours of wall time)
 - Review checks **naming/format compliance**, not “Qwen got the procedure right”
 - **Human review is required** before releasing converted procedures
-- Partial case failures finish with a **warning** toast (not a silent “all good”)
+- Case failures finish with a **warning** toast and **block Export** until Convert
+  succeeds with zero failures
 
 BMS header aliases accepted (examples): Test Case No., Requirement ID, Performance
 Objective, Test Name Procedure, Acceptance Criteria. Wrong schemas fail to parse.
@@ -165,9 +179,15 @@ The build is intended to include:
 - `hil_test_case_converter/domains/**` (YAML + prompts)
 - `assets/`
 
-**Status:** packaging kit exists; a clean-machine signed installer has **not**
-been validated in this macOS workspace. Treat shipping as a separate Windows
-release task (signing, SmartScreen, legal).
+**Status:** packaging kit exists and is version-aligned to **1.0.0** (Conversion
+Studio branding). A clean-machine signed installer has **not** been validated
+in this macOS workspace. Treat shipping as a separate Windows release task
+(signing, SmartScreen, legal, and the UI parity checklist in
+[packaging/windows/PACKAGING.md](packaging/windows/PACKAGING.md)).
+
+Windows UI is a hard requirement: bundled IBM Plex fonts must load from the
+frozen `assets/fonts` tree, Documents paths use Windows Known Folders, and the
+installer must be checked at 100/125/150% scaling before customer hand-off.
 
 ---
 
@@ -188,20 +208,42 @@ Headless Qt uses `QT_QPA_PLATFORM=offscreen` (set in `tests/conftest.py`).
 | Topic | Status |
 |-------|--------|
 | Arbitrary non-BMS workbooks | Not supported |
-| ADAS / Charging domains | Stubs only |
+| ADAS / Charging domains | Stubs only; hidden from production GUI |
 | Document RAG / indexing | UI shell; not productized for BMS |
-| Support diagnostic log bundle | Settings checkbox not wired |
-| CI / GitHub Actions | Not present |
+| Multi-user auth / roles | Not implemented (local single-user desktop) |
+| CI / GitHub Actions | Pytest CI workflow present; Windows packaging still manual |
 | Accuracy SLA | None — human Review required |
 | Full-workbook convert | Too slow for production ops |
 | Legal (Qt LGPL/commercial, Ollama/Qwen, Inno) | Needs org legal review before customer ship |
 | Code signing | Out of band |
 
-**Ready today for:** supervised engineer pilot from source, small selected
-batches, local Ollama, human Review, real TC2 export.
+**Ready today for:** supervised engineer use from source (or an internal unsigned
+Windows build), small selected batches, local Ollama, human Review, real TC2
+export with audit trail.
 
-**Not ready for:** unsigned “hand to customer and walk away” product, unattended
-full-workbook conversion, or guaranteed procedure correctness.
+**Not ready for:** signed customer installer you can hand off and walk away,
+unattended full-workbook conversion, enterprise auth/fleet, or guaranteed
+procedure correctness.
+
+---
+
+## Supervised pilot checklist
+
+Use this for engineer demos and internal reviews (not OEM handoff):
+
+1. `ollama serve` and `ollama pull qwen3:4b` (or another approved profile)
+2. Launch with the BMS workbook discoverable (`HIL_DATA_DIR` or repo root)
+3. Confirm header badge shows **BMS MODE** (not Demo Mode)
+4. Select a **small** case set (default preselect is fine) → Configure → Convert
+5. Review company-standard findings → Export TC2 + optional compliance JSON
+6. Confirm audit JSON under `Documents/HIL Exports/audit/` and logs under
+   `Documents/HIL Exports/logs/`
+
+Stay on the Input → Configure → Convert → Review → Export path. Treat
+**AI & Knowledge** document/index UI as not productized for BMS.
+
+Workbook source is resolved from install/data paths (or `HIL_DATA_DIR`); there
+is no in-app “Open other customer Excel” picker in this release.
 
 ---
 

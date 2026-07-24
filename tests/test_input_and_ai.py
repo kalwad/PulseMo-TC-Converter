@@ -156,16 +156,18 @@ def test_configuration_saves_complete_in_memory_setup(application_harness) -> No
     page = window.pages["configuration"]
     state = window.app_state
 
-    page.domain.setCurrentIndex(1)
-    page.report_name.setText("VCU Validation")
-    page.log_name.setText("VCU_Run_001")
+    assert page.domain.count() == 1
+    assert page.domain.currentText() == "Battery Management System (BMS)"
+    assert not page.domain.isEnabled()
+    page.report_name.setText("BMS Customer Validation")
+    page.log_name.setText("BMS_Run_001")
     page.mdf_format.setCurrentIndex(1)
     page.option_checks[2].setChecked(False)
     page._save_configuration()
 
-    assert state.domain_profile == "Vehicle Control Unit (VCU)"
+    assert state.domain_profile == "Battery Management System (BMS)"
     assert state.output_template == "TC2.xlsx"
-    assert state.report_name == "VCU Validation"
-    assert state.log_name == "VCU_Run_001"
+    assert state.report_name == "BMS Customer Validation"
+    assert state.log_name == "BMS_Run_001"
     assert state.mdf_format == "MDF 3.30 (.mdf)"
     assert not state.configuration_options["Standardize engineering units"]

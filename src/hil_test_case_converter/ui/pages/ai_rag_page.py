@@ -191,10 +191,16 @@ class AiRagPage(QWidget):
         notice = Card(role="accentPanel", margins=(14, 10, 14, 10), horizontal=True)
         notice.layout_.setSpacing(10)
         notice.layout_.addWidget(StatusBadge("LOCAL AI", "success"))
+        bms_mode = getattr(self.state, "workspace_mode", "demo") == "bms"
         notice.layout_.addWidget(
             make_label(
-                "Qwen analyzes only the prepared sample rows in this build. "
-                "Reference-document search remains simulated.",
+                (
+                    "Use Convert for live BMS → TC2 rewriting. This page checks the local "
+                    "Ollama connection and approved model. Document search is not productized yet."
+                    if bms_mode
+                    else "Qwen analyzes only the prepared sample rows in this build. "
+                    "Reference-document search remains simulated."
+                ),
                 "muted",
                 word_wrap=True,
             ),
@@ -204,6 +210,7 @@ class AiRagPage(QWidget):
 
     def _build_model_card(self) -> QFrame:
         card = Card(margins=(17, 14, 17, 14), spacing=10)
+        bms_mode = getattr(self.state, "workspace_mode", "demo") == "bms"
 
         top = QHBoxLayout()
         mark = QLabel("Q")
@@ -243,20 +250,30 @@ class AiRagPage(QWidget):
 
         sample_row = QHBoxLayout()
         sample_row.setSpacing(10)
-        sample_row.addWidget(StatusBadge("PREPARED SAMPLE", "info"))
+        sample_row.addWidget(
+            StatusBadge("SELECTED CASES" if bms_mode else "PREPARED SAMPLE", "info")
+        )
         self.agent_result = make_label(
-            "Not analyzed yet · up to 8 selected rows",
+            (
+                "Optional probe · Convert is the primary rewrite path"
+                if bms_mode
+                else "Not analyzed yet · up to 8 selected rows"
+            ),
             "muted",
         )
         sample_row.addWidget(self.agent_result, 1)
         self.analyze_button = make_button(
-            "Analyze prepared sample",
+            "Analyze selected cases" if bms_mode else "Analyze prepared sample",
             "secondary",
             icon=themed_icon("fa6s.wand-magic-sparkles"),
         )
         self.analyze_button.setToolTip(
-            "Sends the selected normalized demo rows to the local Qwen model. "
-            "This prototype uses up to 8 rows per run; no customer file is opened."
+            (
+                "Optional local probe on selected BMS cases. Prefer Convert for full TC2 rewriting."
+                if bms_mode
+                else "Sends the selected normalized demo rows to the local Qwen model. "
+                "Uses up to 8 rows per run; no customer file is opened."
+            )
         )
         self.analyze_button.clicked.connect(self._analyze_sample)
         sample_row.addWidget(self.analyze_button)
@@ -435,16 +452,25 @@ class AiRagPage(QWidget):
 
     def _build_document_card(self) -> QFrame:
         card = Card(margins=(16, 14, 16, 14), spacing=10)
+        bms_mode = getattr(self.state, "workspace_mode", "demo") == "bms"
 
         heading = QHBoxLayout()
         title = make_label("Reference documents", "sectionTitle")
         title.setToolTip(
-            "These files provide terminology and rules for suggestions."
+            (
+                "Document search / RAG is not productized for BMS conversion yet."
+                if bms_mode
+                else "These files provide terminology and rules for suggestions."
+            )
         )
         title.setAccessibleDescription(title.toolTip())
         heading.addWidget(title)
         self.document_summary = make_label(
-            "4 documents · status and ready-passage summary",
+            (
+                "Not required for live Convert · RAG not productized yet"
+                if bms_mode
+                else "4 documents · status and ready-passage summary"
+            ),
             "caption",
         )
         heading.addWidget(self.document_summary)
@@ -464,9 +490,10 @@ class AiRagPage(QWidget):
         add.clicked.connect(self._add_demo_document)
         remove.clicked.connect(self._remove_document)
         self.reindex_button.clicked.connect(self._reindex_document)
-        heading.addWidget(add)
-        heading.addWidget(remove)
-        heading.addWidget(self.reindex_button)
+        if not bms_mode:
+            heading.addWidget(add)
+            heading.addWidget(remove)
+            heading.addWidget(self.reindex_button)
         card.layout_.addLayout(heading)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -507,7 +534,11 @@ class AiRagPage(QWidget):
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         self.document_table.setColumnHidden(2, True)
         self.document_table.setColumnHidden(3, True)
-        self.document_table.setAccessibleName("Reference documents used by the demo")
+        self.document_table.setAccessibleName(
+            "Reference documents"
+            if bms_mode
+            else "Reference documents used by the demo workspace"
+        )
         self.document_table.selectionModel().currentRowChanged.connect(
             lambda current, _previous: self._show_document(current.row())
         )
@@ -790,11 +821,20 @@ class AiRagPage(QWidget):
             self.agent_result.setText(f"Could not start · {exc}")
             _toast(self.state, str(exc), "error")
             return
-        self.agent_result.setText("Analyzing normalized sample rows locally…")
+        bms_mode = getattr(self.state, "workspace_mode", "demo") == "bms"
+        self.agent_result.setText(
+            "Analyzing selected cases locally…"
+            if bms_mode
+            else "Analyzing normalized sample rows locally…"
+        )
         self.analyze_button.setEnabled(False)
         _toast(
             self.state,
-            "Qwen is analyzing the prepared sample. The app remains responsive.",
+            (
+                "Qwen is analyzing selected cases. The app remains responsive."
+                if bms_mode
+                else "Qwen is analyzing the prepared sample. The app remains responsive."
+            ),
             "info",
         )
 

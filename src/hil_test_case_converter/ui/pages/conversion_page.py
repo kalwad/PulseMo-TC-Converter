@@ -277,7 +277,7 @@ class ConversionPage(QWidget):
         header_layout.setContentsMargins(16, 11, 12, 9)
         header_layout.setSpacing(9)
         title = make_label("Run activity", "sectionTitle")
-        title.setToolTip("A time-ordered audit view of the simulation.")
+        title.setToolTip("A time-ordered audit view of this conversion run.")
         title.setAccessibleDescription(title.toolTip())
         header_layout.addWidget(title)
         header_layout.addStretch(1)
@@ -285,7 +285,7 @@ class ConversionPage(QWidget):
         header_layout.addWidget(self.log_count)
         clear = make_button("Clear view", "ghost")
         clear.setProperty("role", "compact")
-        clear.setToolTip("Clears this table only; shared demo activity remains unchanged.")
+        clear.setToolTip("Clears this table view only; the shared activity history is unchanged.")
         clear.clicked.connect(self._clear_log)
         header_layout.addWidget(clear)
         card.layout_.addWidget(header)
@@ -295,8 +295,13 @@ class ConversionPage(QWidget):
         divider.setProperty("role", "divider")
         card.layout_.addWidget(divider)
 
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         self.empty_log_label = make_label(
-            "No activity yet. Start the sample conversion to see each stage and its result.",
+            (
+                "No activity yet. Start Convert to see each selected case and its result."
+                if bms_mode
+                else "No activity yet. Start conversion to see each stage and its result."
+            ),
             "muted",
             word_wrap=True,
         )
@@ -324,7 +329,7 @@ class ConversionPage(QWidget):
         table_header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         table_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         table_header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        self.log_view.setAccessibleName("Demo conversion activity log")
+        self.log_view.setAccessibleName("Conversion activity log")
         self.log_view.setVisible(False)
         card.layout_.addWidget(self.log_view, 1)
         return card

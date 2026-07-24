@@ -210,8 +210,7 @@ def test_export_filename_and_optional_report_controls_update_live_and_reset(
         if issue.blocking:
             assert service.resolve_issue(issue.issue_id, apply_suggestion=True)
     assert export.summary_rows["Optional reports"].text() == "compliance.json"
-    assert not export.mapping_audit.isEnabled()
-    assert not export.diagnostic_summary.isEnabled()
+    assert export.validation_report.isEnabled()
 
     export.validation_report.setChecked(False)
     assert export.summary_rows["Optional reports"].text() == "workbook only"
@@ -234,8 +233,6 @@ def test_export_filename_and_optional_report_controls_update_live_and_reset(
     service.reset()
     assert export.output_name.text() == export.DEFAULT_OUTPUT_NAME
     assert export.validation_report.isChecked()
-    assert not export.mapping_audit.isChecked()
-    assert not export.diagnostic_summary.isChecked()
     assert export.summary_rows["Optional reports"].text() == "compliance.json"
 
 

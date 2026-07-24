@@ -195,7 +195,7 @@ class QwenConverter:
         *,
         cache_dir: str | Path | None = None,
         use_model: bool = True,
-        prefer_canonical_repair: bool = True,
+        prefer_canonical_repair: bool = False,
         context_size: int = 4096,
     ) -> None:
         self.config = config
@@ -264,7 +264,15 @@ class QwenConverter:
         path = self._cache_path(user_prompt)
         if path is None or not path.exists():
             return None
-        data = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            # Corrupted/partial cache must not abort Convert — fall through to live inference.
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return None
         steps = data.get("steps")
         if not isinstance(steps, list):
             return None

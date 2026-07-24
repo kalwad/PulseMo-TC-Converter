@@ -1,9 +1,9 @@
 # Third-party notices
 
-HIL Test Case Converter 0.1.0 incorporates or is built with the software listed
-below. Copyrights remain with their respective owners. The licenses described
-here apply only to the named third-party components, not to the application as a
-whole.
+Conversion Studio 1.0.0 (Pulsemo) incorporates or is built with the software
+listed below. Copyrights remain with their respective owners. The licenses
+described here apply only to the named third-party components, not to the
+application as a whole.
 
 This source-tree notice is a curated baseline. The Windows build also places
 `dependency-versions.txt` and the license files exposed by the exact installed
@@ -21,22 +21,34 @@ release inventory of record and must be reviewed before distribution.
 | QtAwesome | 1.4.1 | MIT; bundled icon/font assets have their own licenses | <https://github.com/spyder-ide/qtawesome> |
 | darkdetect | 0.7.1 | BSD 3-Clause | <https://github.com/albertosottile/darkdetect> |
 | Font Awesome Free assets | version bundled by QtAwesome | Fonts: SIL OFL 1.1; icons: CC BY 4.0; code: MIT | <https://fontawesome.com/license/free> |
+| IBM Plex Sans / Mono | bundled OTFs in `assets/fonts/` | SIL OFL 1.1 | <https://github.com/IBM/plex> |
+| openpyxl | project pin | MIT | <https://pypi.org/project/openpyxl/> |
+| PyYAML | project pin | MIT | <https://pypi.org/project/PyYAML/> |
 
 ## Optional external local-AI components
 
 The application can connect to an Ollama server already installed on the same
-computer and request the `qwen3:14b` model. Neither Ollama nor the model weights
-are bundled in the current application or Windows installer.
+computer and request an approved Qwen model (default recommendation: `qwen3:4b`).
+Neither Ollama nor the model weights are bundled in the application or Windows
+installer.
 
 | Component | Tested version | License | Upstream |
 |---|---:|---|---|
 | Ollama server/CLI | 0.31.2 | MIT for the open-source repository | <https://github.com/ollama/ollama> |
-| Qwen3 14B Q4_K_M weights | Ollama `qwen3:14b` model card | Apache License 2.0 | <https://ollama.com/library/qwen3:14b> |
+| Qwen3 weights | Ollama model cards (`qwen3:4b`, `qwen3:8b`, `qwen3:14b`, …) | See each model card | <https://ollama.com/library/qwen3> |
 
 See `LICENSES/Ollama-MIT.txt` and `LICENSES/Apache-2.0.txt`. The company must
 review the exact Ollama installer/runtime and model artifact selected for
 customer deployment rather than assuming that repository or model-card terms
 cover every separately distributed package.
+
+### IBM Plex
+
+Copyright © IBM Corp. and other contributors.
+
+Bundled IBM Plex Sans and IBM Plex Mono OpenType fonts are distributed under the
+SIL Open Font License 1.1. See `LICENSES/IBM-Plex-OFL-NOTICE.txt` and
+`LICENSES/SIL-OFL-1.1.txt`.
 
 ### Qt and PySide6
 
