@@ -68,8 +68,25 @@ After the one-time prerequisites below, day-to-day launch is just:
 ### Prerequisites (once per machine)
 
 1. **Python 3.11** on your PATH (`python3.11` / `py -3.11`).
-2. **[Ollama](https://ollama.com/)** installed and running. Pull every model offered
-   in **Settings → Local AI** (you can skip ones you will not use):
+2. **[Ollama](https://ollama.com/)** installed and running.
+
+**Install Ollama**
+
+macOS / Linux:
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://ollama.com/install.ps1 | iex
+```
+
+You can also download the desktop installer from [ollama.com/download](https://ollama.com/download).
+
+**Pull models** offered in **Settings → Local AI** (skip ones you will not use):
 
 ```bash
 ollama pull qwen3:4b
