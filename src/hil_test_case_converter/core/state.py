@@ -22,7 +22,7 @@ from .domain import (
     WorkflowStage,
 )
 from .fixtures import build_demo_fixture
-from .gold_workspace import build_bms_workspace
+from .gold_workspace import build_bms_workspace, empty_bms_failure_fixture
 
 
 class AppState(QObject):
@@ -82,33 +82,48 @@ class AppState(QObject):
         self.conversion_case_total = 0
         self.conversion_case_elapsed_seconds = 0.0
         self.input_workbook_path = ""
+        self.workspace_load_error = ""
         load_bms = use_bms_workspace if use_bms_workspace is not None else use_gold_workspace
         if fixture is not None:
             self._apply_fixture(fixture, emit=False)
         elif load_bms:
-            try:
-                bms_fixture, format_steps, _blocks = build_bms_workspace()
-                self._apply_fixture(bms_fixture, emit=False)
-                self.format_reference_steps = format_steps
-                self.gold_steps = format_steps
-                self.workspace_mode = "bms"
-                self.conversion_completed = False
-                self.current_action = (
-                    f"BMS workbook ready · {self.selected_row_count} cases selected · "
-                    "run Convert for live Qwen → TC2"
-                )
-                from hil_test_case_converter.core.gold_workspace import DEFAULT_INPUT
-
-                self.input_workbook_path = str(DEFAULT_INPUT)
-            except Exception as exc:  # noqa: BLE001 — fall back to demo fixture
-                self._apply_fixture(build_demo_fixture(), emit=False)
-                self.workspace_mode = "demo"
-                self.conversion_completed = True  # demo ships with proposed steps
-                self.current_action = f"Demo workspace ready (BMS load failed: {exc})"
+            self._load_bms_workspace(emit=False)
         else:
             self._apply_fixture(build_demo_fixture(), emit=False)
             self.conversion_completed = True  # demo fixture already has review steps
         self._last_export_eligibility = self.export_eligible
+
+    def _load_bms_workspace(self, *, emit: bool) -> None:
+        """Load live BMS workbook or enter a blocked BMS error state (never demo)."""
+
+        from hil_test_case_converter.core.runtime_paths import default_bms_input
+
+        try:
+            bms_fixture, format_steps, _blocks = build_bms_workspace()
+            self._apply_fixture(bms_fixture, emit=emit)
+            self.format_reference_steps = format_steps
+            self.gold_steps = format_steps
+            self.workspace_mode = "bms"
+            self.conversion_completed = False
+            self.workspace_load_error = ""
+            self.input_workbook_path = str(default_bms_input())
+            self.current_action = (
+                f"BMS workbook ready · {self.selected_row_count} cases selected · "
+                "run Convert for live Qwen → TC2"
+            )
+        except Exception as exc:  # noqa: BLE001 — keep BMS mode; do not disguise as demo
+            self._apply_fixture(empty_bms_failure_fixture(str(exc)), emit=emit)
+            self.format_reference_steps = []
+            self.gold_steps = []
+            self.workspace_mode = "bms"
+            self.conversion_completed = False
+            self.workspace_load_error = str(exc)
+            self.input_workbook_path = ""
+            self.current_action = f"BMS workbook failed to load: {exc}"
+            self.toast_requested.emit(
+                f"BMS workbook failed to load — Convert is blocked. {exc}",
+                "error",
+            )
 
     def _apply_fixture(self, fixture: DemoFixture, *, emit: bool) -> None:
         self.workspace_name = fixture.workspace_name
@@ -155,12 +170,9 @@ class AppState(QObject):
         self.model_installed = False
         self.model_last_error = ""
         self.agent_last_result = None
-        self.approved_models = (
-            "Qwen3 4B",
-            "Qwen3 8B",
-            "Qwen3 14B Q4_K_M",
-            "Qwen3.6 27B",
-        )
+        from hil_test_case_converter.core.model_profiles import APPROVED_MODEL_DISPLAY_NAMES
+
+        self.approved_models = APPROVED_MODEL_DISPLAY_NAMES
         self.export_succeeded = False
         self.last_export_path = ""
         self.source_selection_mode = "all"
@@ -376,11 +388,18 @@ class AppState(QObject):
         self.state_changed.emit()
 
     def set_model_name(self, name: str) -> bool:
-        """Select one of the approved demo model identities."""
+        """Select one of the approved model identities and sync its Ollama tag."""
 
-        if name not in self.approved_models or name == self.model_name:
-            return name == self.model_name
+        from hil_test_case_converter.core.model_profiles import MODEL_ID_BY_DISPLAY_NAME
+
+        if name not in self.approved_models:
+            return False
+        model_id = MODEL_ID_BY_DISPLAY_NAME.get(name, "")
+        if name == self.model_name and (not model_id or model_id == self.model_id):
+            return True
         self.model_name = name
+        if model_id:
+            self.model_id = model_id
         self.state_changed.emit()
         return True
 
@@ -501,42 +520,31 @@ class AppState(QObject):
             self._apply_fixture(fixture, emit=True)
             return
         if self.workspace_mode == "bms":
-            try:
-                bms_fixture, format_steps, _blocks = build_bms_workspace()
-                self._apply_fixture(bms_fixture, emit=False)
-                self.format_reference_steps = format_steps
-                self.gold_steps = format_steps
-                self.accuracy_report = None
-                self.accuracy_percent = 0.0
-                self.workspace_mode = "bms"
-                self.conversion_completed = False
-                self.conversion_case_timings = []
-                self.conversion_total_seconds = 0.0
-                self.current_action = (
-                    f"BMS workbook ready · {self.selected_row_count} cases selected · "
-                    "run Convert for live Qwen → TC2"
-                )
-                self.source_rows_changed.emit()
-                self.steps_changed.emit()
-                self.issues_changed.emit()
-                self.documents_changed.emit()
-                self.runs_changed.emit()
-                self.model_status_changed.emit(self.model_status)
-                self.workflow_changed.emit(self.workflow_stage)
-                self.progress_changed.emit(self.progress, self.current_action)
-                self.accuracy_changed.emit()
-                self.conversion_lock_changed.emit(False)
-                self.reset_completed.emit()
-                self.state_changed.emit()
-                self._emit_eligibility_if_changed(force=True)
-                return
-            except Exception:  # noqa: BLE001
-                self.workspace_mode = "demo"
+            self.accuracy_report = None
+            self.accuracy_percent = 0.0
+            self.conversion_case_timings = []
+            self.conversion_total_seconds = 0.0
+            self._load_bms_workspace(emit=False)
+            self.source_rows_changed.emit()
+            self.steps_changed.emit()
+            self.issues_changed.emit()
+            self.documents_changed.emit()
+            self.runs_changed.emit()
+            self.model_status_changed.emit(self.model_status)
+            self.workflow_changed.emit(self.workflow_stage)
+            self.progress_changed.emit(self.progress, self.current_action)
+            self.accuracy_changed.emit()
+            self.conversion_lock_changed.emit(False)
+            self.reset_completed.emit()
+            self.state_changed.emit()
+            self._emit_eligibility_if_changed(force=True)
+            return
         self.format_reference_steps = []
         self.gold_steps = []
         self.accuracy_report = None
         self.accuracy_percent = 0.0
         self.workspace_mode = "demo"
+        self.workspace_load_error = ""
         self.conversion_completed = True
         self._apply_fixture(build_demo_fixture(), emit=True)
 

@@ -195,13 +195,17 @@ class ConversionPage(QWidget):
 
         card.layout_.addWidget(make_label("Readiness details", "sectionTitle"))
 
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         checklist = [
-            ("Input workbook", "126 populated rows"),
-            ("Output template", "TC1.xlsx"),
+            ("Input workbook", "cases selected"),
+            ("Output template", "TC2.xlsx" if bms_mode else "TC1.xlsx"),
             ("Domain profile", "BMS · v1.0"),
             ("Function library", "8 enabled"),
-            ("Variable library", "523 available"),
-            ("AI & knowledge", "Demo model ready · 4 docs"),
+            ("Variable library", "signals enabled"),
+            (
+                "AI & knowledge",
+                "Local Qwen · live conversion" if bms_mode else "Demo model ready",
+            ),
         ]
         self.preflight_details: dict[str, QLabel] = {}
         self.preflight_checks: dict[str, QLabel] = {}
@@ -444,6 +448,13 @@ class ConversionPage(QWidget):
             check.style().unpolish(check)
             check.style().polish(check)
         blocking_reasons: list[str] = []
+        load_error = str(
+            preflight.get("workspace_load_error")
+            or getattr(self.state, "workspace_load_error", "")
+            or ""
+        )
+        if load_error:
+            blocking_reasons.append("fix BMS workbook load")
         if not input_ready:
             blocking_reasons.append("select cases")
         if not function_ready:
@@ -535,7 +546,7 @@ class ConversionPage(QWidget):
         if running and case_id:
             self.case_timing_badge.set_status(
                 "info",
-                f"This case {self._format_seconds(case_elapsed)}",
+                f"Current Case {self._format_seconds(case_elapsed)}",
             )
         elif timings:
             last = timings[-1]

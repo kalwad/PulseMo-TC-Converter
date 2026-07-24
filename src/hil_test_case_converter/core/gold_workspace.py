@@ -7,32 +7,64 @@ from pathlib import Path
 from hil_test_case_converter.core.domain import (
     ApprovalStatus,
     DemoFixture,
+    LibraryDefinition,
     ProposedStep,
     SourceRow,
     ValidationSeverity,
 )
-from hil_test_case_converter.core.fixtures import (
-    VARIABLE_CATEGORIES,
-    _documents,
-    _library_definitions,
-    _runs,
+from hil_test_case_converter.core.fixtures import VARIABLE_CATEGORIES
+from hil_test_case_converter.core.runtime_paths import (
+    default_bms_input,
+    default_tc2_reference,
 )
 from hil_test_case_converter.domains.registry import get_default_registry
-from hil_test_case_converter.pipeline.bms_reader import list_bms_sheets, read_bms_sheet
-from hil_test_case_converter.pipeline.domain_config import load_domain_config
+from hil_test_case_converter.pipeline.bms_reader import load_all_bms_cases
+from hil_test_case_converter.pipeline.domain_config import DomainConfig, load_domain_config
 from hil_test_case_converter.pipeline.models import PipelineStep, TestCaseBlock
 from hil_test_case_converter.pipeline.tc2_io import read_tc2_workbook
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_INPUT = REPO_ROOT / "BMS_Test_Procedures_LB_6B_CR7.xlsx"
-DEFAULT_FORMAT_REFERENCE = REPO_ROOT / "TC2.xlsx"
+# Module-level paths for callers that import DEFAULT_*; prefer default_bms_input()
+# at runtime so packaged installs re-resolve correctly.
+try:
+    DEFAULT_INPUT = default_bms_input()
+    DEFAULT_FORMAT_REFERENCE = default_tc2_reference()
+except FileNotFoundError:
+    DEFAULT_INPUT = Path("BMS_Test_Procedures_LB_6B_CR7.xlsx")
+    DEFAULT_FORMAT_REFERENCE = Path("TC2.xlsx")
 
-# Pre-select a small Impact Response set so Convert is intentional.
+# Pre-select a small Impact Response set so Convert is intentional; all sheets load.
 _DEFAULT_SELECTED_PREFIX = "TC_ImpactResponse_"
 _DEFAULT_SELECTED_COUNT = 10
-# Full workbook has 11 sheets / 685 cases; GUI loads Impact Response first for
-# responsiveness. Conversion still standardizes every *selected* case with live Qwen.
-_DEFAULT_GUI_SHEETS = ("Impact Response",)
+
+
+def _bms_library_definitions(config: DomainConfig) -> list[LibraryDefinition]:
+    """Expose the live BMS YAML function contract in Libraries — not demo TC1 fiction."""
+
+    category = {
+        "xILInit": "Lifecycle",
+        "xILRevert": "Lifecycle",
+        "xILRevertAll": "Lifecycle",
+        "xILRead": "Measurement",
+        "xILReadCompare": "Validation",
+        "xILWrite": "Stimulation",
+        "wait": "Timing",
+    }
+    definitions: list[LibraryDefinition] = []
+    for item in config.functions:
+        if item.name == "empty":
+            continue
+        definitions.append(
+            LibraryDefinition(
+                name=item.name,
+                description=item.purpose or item.name,
+                category=category.get(item.name, "Core"),
+                parameters=tuple(item.parameters),
+                permissions=("Use",),
+                source="domains/bms/functions.yaml",
+                enabled=True,
+            )
+        )
+    return definitions
 
 
 def _pipeline_to_proposed(
@@ -80,6 +112,29 @@ def _plain_objective(text: str, limit: int = 140) -> str:
     return cleaned[: limit - 1].rstrip() + "…"
 
 
+def empty_bms_failure_fixture(_error: str) -> DemoFixture:
+    """Minimal BMS-mode fixture used when workbook load fails (never demo)."""
+
+    return DemoFixture(
+        workspace_name="BMS load failed",
+        workbook_name="(unavailable)",
+        worksheet_name="—",
+        output_template="TC2.xlsx",
+        report_name="BMS TC2 Conversion",
+        log_name="BMS_TC2_Run",
+        mdf_format="MDF 4.10",
+        variable_count=0,
+        variable_categories=VARIABLE_CATEGORIES,
+        source_rows=[],
+        proposed_steps=[],
+        issues=[],
+        evidence_items=[],
+        library_definitions=[],
+        documents=[],
+        runs=[],
+    )
+
+
 def build_bms_workspace(
     *,
     input_workbook: Path | None = None,
@@ -91,14 +146,19 @@ def build_bms_workspace(
     Convert finishes. Returns ``(fixture, format_reference_steps, format_blocks)``.
     """
 
-    input_path = input_workbook or DEFAULT_INPUT
-    format_path = format_workbook or DEFAULT_FORMAT_REFERENCE
+    input_path = Path(input_workbook) if input_workbook is not None else default_bms_input()
+    format_path = (
+        Path(format_workbook) if format_workbook is not None else default_tc2_reference()
+    )
+    if not input_path.is_file():
+        raise FileNotFoundError(f"BMS input workbook not found: {input_path}")
+    if not format_path.is_file():
+        raise FileNotFoundError(f"TC2 format reference not found: {format_path}")
+
     config = load_domain_config(get_default_registry().get("bms"))
-    available = list_bms_sheets(input_path)
-    sheets = [name for name in available if name in _DEFAULT_GUI_SHEETS] or available[:1]
-    cases = []
-    for sheet_name in sheets:
-        cases.extend(read_bms_sheet(input_path, sheet_name))
+    cases = load_all_bms_cases(input_path)
+    if not cases:
+        raise ValueError(f"No BMS test cases found in {input_path}")
 
     impact_ids = sorted(
         case.test_case_id
@@ -149,9 +209,9 @@ def build_bms_workspace(
         proposed_steps=[],  # empty until live Convert
         issues=[],
         evidence_items=[],
-        library_definitions=_library_definitions(),
-        documents=_documents(),
-        runs=_runs(),
+        library_definitions=_bms_library_definitions(config),
+        documents=[],  # no fake RAG docs in production BMS mode
+        runs=[],  # no fake prior conversion history
     )
     return fixture, format_steps, format_blocks
 

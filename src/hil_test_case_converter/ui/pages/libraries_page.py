@@ -216,16 +216,25 @@ class LibrariesPage(QWidget):
     def _build_function_card(self) -> QFrame:
         card = Card(margins=(16, 14, 16, 14), spacing=10)
 
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         heading = QHBoxLayout()
-        title = make_label("Approved TC1 step functions", "sectionTitle")
+        title = make_label(
+            "Approved TC2 step functions" if bms_mode else "Approved TC1 step functions",
+            "sectionTitle",
+        )
         title.setToolTip(
             "Select a row to see when the function is appropriate."
         )
         title.setAccessibleDescription(title.toolTip())
         heading.addWidget(title, 1)
-        function_list_badge = StatusBadge("TC1 FUNCTION LIST", "neutral")
+        function_list_badge = StatusBadge(
+            "TC2 FUNCTION LIST" if bms_mode else "TC1 FUNCTION LIST",
+            "neutral",
+        )
         function_list_badge.setToolTip(
-            "The supplied template keeps its protected function list in cells O7:O16."
+            "Company-approved xIL functions used by live BMS → TC2 conversion."
+            if bms_mode
+            else "The supplied template keeps its protected function list in cells O7:O16."
         )
         heading.addWidget(function_list_badge)
         card.layout_.addLayout(heading)
@@ -245,7 +254,11 @@ class LibrariesPage(QWidget):
         controls.addStretch(1)
         enable_all = make_button("Enable all", "secondary")
         enable_all.setProperty("role", "compact")
-        enable_all.setToolTip("Allow all eight TC1 functions for the demo conversion.")
+        enable_all.setToolTip(
+            "Allow all approved TC2 functions for conversion."
+            if getattr(self.state, "workspace_mode", "") == "bms"
+            else "Allow all eight TC1 functions for the demo conversion."
+        )
         enable_all.clicked.connect(lambda: self._set_all_functions(True))
         clear_all = make_button("Clear", "ghost")
         clear_all.setProperty("role", "compact")
@@ -289,7 +302,11 @@ class LibrariesPage(QWidget):
         self.function_table.horizontalHeader().setSectionResizeMode(
             3, QHeaderView.ResizeMode.ResizeToContents
         )
-        self.function_table.setAccessibleName("Approved TC1 function library")
+        self.function_table.setAccessibleName(
+            "Approved TC2 function library"
+            if getattr(self.state, "workspace_mode", "") == "bms"
+            else "Approved TC1 function library"
+        )
         self.function_table.selectionModel().currentRowChanged.connect(
             lambda current, _previous: self._show_function(
                 self.function_proxy.mapToSource(current).row()
@@ -323,7 +340,12 @@ class LibrariesPage(QWidget):
         self.inspector_purpose = make_label("", "body", word_wrap=True)
         card.layout_.addWidget(self.inspector_purpose)
 
-        signature_label = make_label("TC1 FORMAT", "fieldLabel")
+        signature_label = make_label(
+            "TC2 FORMAT"
+            if getattr(self.state, "workspace_mode", "") == "bms"
+            else "TC1 FORMAT",
+            "fieldLabel",
+        )
         self.signature = make_label("", "codeBlock", word_wrap=True)
         self.signature.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         card.layout_.addWidget(signature_label)
@@ -581,7 +603,9 @@ class LibrariesPage(QWidget):
         _toast(
             self.state,
             (
-                "All TC1 functions enabled for the demo preflight."
+                "All approved functions enabled for conversion."
+                if getattr(self.state, "workspace_mode", "") == "bms"
+                else "All TC1 functions enabled for the demo preflight."
                 if enabled
                 else "All functions disabled. Conversion will remain blocked until one is enabled."
             ),

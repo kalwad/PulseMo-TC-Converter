@@ -12,6 +12,15 @@ dist/HIL_Test_Case_Converter_Setup_0.1.0.exe
 
 No executable has been built or validated in the macOS source workspace.
 
+The build copies these runtime data files into the distributable:
+
+- `workbooks/BMS_Test_Procedures_LB_6B_CR7.xlsx`
+- `workbooks/TC2.xlsx`
+- `hil_test_case_converter/domains/**` (YAML + prompts)
+
+If the BMS workbook is missing at runtime, the app stays in BMS mode and blocks
+Convert with an error — it does **not** silently fall back to Demo Mode.
+
 ## Prerequisites
 
 - Clean Windows 11 x64 machine or VM

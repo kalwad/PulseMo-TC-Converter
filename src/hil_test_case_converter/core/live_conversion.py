@@ -144,10 +144,12 @@ def _load_selected_cases(
             by_id[(case.sheet, case.test_case_id)] = case
 
     selected_cases: list[NormalizedTestCase] = []
+    missing: list[str] = []
     for row in selected_rows:
         key = (row.worksheet, row.test_case_id, row.row_number)
         case = by_key.get(key) or by_id.get((row.worksheet, row.test_case_id))
         if case is None:
+            missing.append(f"{row.worksheet}/{row.test_case_id} (row {row.row_number})")
             continue
         selected_cases.append(
             _trim_case_text(
@@ -162,6 +164,13 @@ def _load_selected_cases(
                     output_tc_id=f"TC{len(selected_cases) + 1}",
                 )
             )
+        )
+    if missing:
+        preview = ", ".join(missing[:5])
+        more = f" (+{len(missing) - 5} more)" if len(missing) > 5 else ""
+        raise ValueError(
+            f"{len(missing)} selected case(s) could not be loaded from the workbook: "
+            f"{preview}{more}"
         )
     return selected_cases
 
@@ -226,7 +235,8 @@ class LiveConversionWorker(QObject):
             client = PipelineOllamaClient(
                 endpoint=self.endpoint,
                 model_id=self.model_id,
-                request_timeout=90.0,
+                # Soft ceiling for the <30s/case product target; cancel still works.
+                request_timeout=45.0,
                 cancel_event=self._cancel,
             )
             self._client = client
@@ -235,7 +245,7 @@ class LiveConversionWorker(QObject):
                 client=client,
                 use_model=True,
                 prefer_canonical_repair=False,
-                context_size=2048,
+                context_size=3072,
             )
 
             # Load weights before the first real case so timing stays in the 15–30s band.

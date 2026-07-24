@@ -184,6 +184,7 @@ class DemoWorkflowService(QObject):
         has_functions = self.state.function_count > 0
         has_variables = self.state.enabled_variable_count > 0
         bms_mode = self.is_bms_mode
+        load_error = str(getattr(self.state, "workspace_load_error", "") or "")
         # Live Convert requires a ready local model. Demo timer path is more lenient.
         model_ready = self.state.model_status in {
             ModelStatus.READY,
@@ -200,6 +201,7 @@ class DemoWorkflowService(QObject):
             and has_variables
             and model_ready
             and docs_ok
+            and not load_error
         )
         return {
             "ok": ok,
@@ -217,6 +219,7 @@ class DemoWorkflowService(QObject):
             "usable_documents": usable_documents,
             "documents_with_errors": failed_documents,
             "model_ready": model_ready,
+            "workspace_load_error": load_error,
             "template": self.state.output_template,
             "domain": self.state.domain_profile,
             "model": self.state.model_name,
@@ -236,6 +239,9 @@ class DemoWorkflowService(QObject):
         preflight = self.preflight()
         if not preflight["ok"]:
             missing: list[str] = []
+            load_error = str(preflight.get("workspace_load_error") or "")
+            if load_error:
+                missing.append(f"BMS workbook ({load_error})")
             if not preflight["selected_rows"]:
                 missing.append("selected BMS cases")
             if not preflight["functions"]:
@@ -247,8 +253,8 @@ class DemoWorkflowService(QObject):
             if not preflight["usable_documents"] and not self.is_bms_mode:
                 missing.append("a usable reference document")
             self.state.toast_requested.emit(
-                "Conversion cannot start",
                 "Make ready: " + ", ".join(missing) + ".",
+                "error",
             )
             return False
 
@@ -504,10 +510,19 @@ class DemoWorkflowService(QObject):
             progress=100,
             details={"total_seconds": total_seconds, "summary": summary},
         )
-        self.state.toast_requested.emit(
-            "Conversion complete",
-            f"{case_count} cases standardized to TC2 in {total_seconds:.1f}s.",
-        )
+        if failures:
+            self.state.toast_requested.emit(
+                (
+                    f"Conversion finished with {len(failures)} failed case(s). "
+                    f"{case_count} succeeded in {total_seconds:.1f}s — review carefully."
+                ),
+                "warning",
+            )
+        else:
+            self.state.toast_requested.emit(
+                f"{case_count} cases standardized to TC2 in {total_seconds:.1f}s.",
+                "success",
+            )
         self._append_run(WorkflowStage.COMPLETE)
         self.finished.emit(True)
 
@@ -860,11 +875,19 @@ class DemoWorkflowService(QObject):
             progress=0,
         )
 
-    def simulate_export(self, output_path: str | None = None) -> bool:
+    def simulate_export(
+        self,
+        output_path: str | None = None,
+        *,
+        include_compliance_report: bool = True,
+    ) -> bool:
         """Export readiness gate. BMS mode writes a real TC2 workbook."""
 
         if self.is_bms_mode:
-            return self.export_tc2_workbook(output_path)
+            return self.export_tc2_workbook(
+                output_path,
+                include_compliance_report=include_compliance_report,
+            )
         return self._simulate_demo_export(output_path)
 
     def _simulate_demo_export(self, output_path: str | None = None) -> bool:
@@ -893,7 +916,12 @@ class DemoWorkflowService(QObject):
         self.state.state_changed.emit()
         return True
 
-    def export_tc2_workbook(self, output_path: str | None = None) -> bool:
+    def export_tc2_workbook(
+        self,
+        output_path: str | None = None,
+        *,
+        include_compliance_report: bool = True,
+    ) -> bool:
         """Write selected conversion results to a real TC2-layout .xlsx file."""
 
         if not self.state.export_eligible:
@@ -927,26 +955,28 @@ class DemoWorkflowService(QObject):
             self.state.export_completed.emit(False, message)
             return False
 
+        report_path: Path | None = None
         try:
             written = write_tc2_workbook(blocks, path)
-            report_path = written.with_suffix(".compliance.json")
-            report_path.write_text(
-                json.dumps(
-                    {
-                        "workbook": str(written),
-                        "case_count": len(blocks),
-                        "step_count": sum(len(block.steps) for block in blocks),
-                        "compliance_summary": dict(
-                            getattr(self.state, "compliance_summary", {}) or {}
-                        ),
-                        "issue_count": int(getattr(self.state, "review_issue_count", 0))
-                        + int(getattr(self.state, "critical_issue_count", 0)),
-                        "model_id": str(getattr(self.state, "model_id", "")),
-                    },
-                    indent=2,
-                ),
-                encoding="utf-8",
-            )
+            if include_compliance_report:
+                report_path = written.with_suffix(".compliance.json")
+                report_path.write_text(
+                    json.dumps(
+                        {
+                            "workbook": str(written),
+                            "case_count": len(blocks),
+                            "step_count": sum(len(block.steps) for block in blocks),
+                            "compliance_summary": dict(
+                                getattr(self.state, "compliance_summary", {}) or {}
+                            ),
+                            "issue_count": int(getattr(self.state, "review_issue_count", 0))
+                            + int(getattr(self.state, "critical_issue_count", 0)),
+                            "model_id": str(getattr(self.state, "model_id", "")),
+                        },
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
         except OSError as exc:
             self.state.export_succeeded = False
             message = f"Could not write TC2 workbook: {exc}"
@@ -964,7 +994,7 @@ class DemoWorkflowService(QObject):
                 "file_written": True,
                 "mode": "bms",
                 "cases": len(blocks),
-                "report": str(report_path),
+                "report": str(report_path) if report_path is not None else "",
             },
         )
         self.state.export_completed.emit(True, str(written))
@@ -1040,6 +1070,12 @@ class DemoWorkflowService(QObject):
         model_id: str | None = None,
     ) -> bool:
         if self.model_service is None:
+            return False
+        if self.state.is_running:
+            self.state.toast_requested.emit(
+                "Cannot change the model while conversion is running. Cancel first.",
+                "warning",
+            )
             return False
         self.model_service.configure(endpoint=endpoint, model_id=model_id)
         self.model_service.check_connection()

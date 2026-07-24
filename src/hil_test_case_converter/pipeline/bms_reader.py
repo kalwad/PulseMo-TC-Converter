@@ -146,13 +146,55 @@ def list_bms_sheets(path: str | Path) -> list[str]:
 
 
 def load_all_bms_cases(input_workbook: str | Path) -> list[NormalizedTestCase]:
-    """Load every populated test case from all BMS procedure sheets."""
+    """Load every populated test case from all BMS procedure sheets.
 
+    Opens the workbook once so GUI startup stays responsive across ~11 sheets.
+    """
+
+    path = Path(input_workbook)
+    workbook = load_workbook(path, data_only=True, read_only=True)
     cases: list[NormalizedTestCase] = []
-    for sheet_name in list_bms_sheets(input_workbook):
-        try:
-            sheet_cases = read_bms_sheet(input_workbook, sheet_name)
-        except ValueError:
-            continue
-        cases.extend(sheet_cases)
+    try:
+        sheet_names = [
+            name for name in workbook.sheetnames if name.strip().lower() != "summary"
+        ]
+        for sheet_name in sheet_names:
+            try:
+                worksheet = workbook[sheet_name]
+                header_row, columns = _find_header_row(worksheet)
+            except ValueError:
+                continue
+            for row in range(header_row + 1, (worksheet.max_row or header_row) + 1):
+                test_case_id = _cell_str(worksheet.cell(row, columns["test_case_id"]).value)
+                if not test_case_id or test_case_id.lower().startswith("test case"):
+                    continue
+                procedure = _cell_str(worksheet.cell(row, columns["procedure"]).value)
+                acceptance = (
+                    _cell_str(worksheet.cell(row, columns["acceptance"]).value)
+                    if "acceptance" in columns
+                    else ""
+                )
+                if not procedure and not acceptance:
+                    continue
+                cases.append(
+                    NormalizedTestCase(
+                        test_case_id=test_case_id,
+                        sheet=sheet_name,
+                        requirement_id=(
+                            _cell_str(worksheet.cell(row, columns["requirement_id"]).value)
+                            if "requirement_id" in columns
+                            else ""
+                        ),
+                        objective=(
+                            _cell_str(worksheet.cell(row, columns["objective"]).value)
+                            if "objective" in columns
+                            else ""
+                        ),
+                        procedure=procedure,
+                        acceptance=acceptance,
+                        excel_row=row,
+                    )
+                )
+    finally:
+        workbook.close()
     return cases

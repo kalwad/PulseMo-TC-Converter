@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hil-test-case-converter"
 version = "0.1.0"
-description = "UI-first desktop prototype for AI-assisted HIL test-case conversion."
+description = "Desktop Conversion Studio for BMS Excel procedures → company TC2 via local Qwen."
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 dependencies = [

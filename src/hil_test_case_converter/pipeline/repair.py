@@ -29,7 +29,20 @@ def canonicalize_variable(value: str, config: DomainConfig) -> str:
     if not text:
         return ""
     lookup = config.alias_lookup()
-    return lookup.get(text.lower(), text)
+    exact = lookup.get(text.lower())
+    if exact:
+        return exact
+    # Longest contained alias (≥4 chars) for noisy model phrases like "Set KL30 supply".
+    lowered = text.lower()
+    best = ""
+    best_len = 0
+    for alias, canonical in lookup.items():
+        if len(alias) < 4:
+            continue
+        if alias in lowered and len(alias) > best_len:
+            best = canonical
+            best_len = len(alias)
+    return best or text
 
 
 def enforce_arity(step: PipelineStep, config: DomainConfig) -> PipelineStep:

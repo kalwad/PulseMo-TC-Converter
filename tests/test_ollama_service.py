@@ -15,6 +15,11 @@ from hil_test_case_converter.core import (
     OllamaModelService,
     build_demo_fixture,
 )
+from hil_test_case_converter.core.model_profiles import (
+    MODEL_ID_BY_DISPLAY_NAME,
+    model_is_installed,
+    resolve_model_id,
+)
 
 
 def _structured_response() -> Mapping[str, Any]:
@@ -39,6 +44,37 @@ def _structured_response() -> Mapping[str, Any]:
             )
         }
     }
+
+
+def test_resolve_model_id_maps_all_approved_display_names() -> None:
+    assert resolve_model_id("Qwen3 4B") == "qwen3:4b"
+    assert resolve_model_id("Qwen3 8B") == "qwen3:8b"
+    assert resolve_model_id("Qwen3 14B Q4_K_M") == "qwen3:14b"
+    assert resolve_model_id("Qwen3.6 27B") == "qwen3.6:27b"
+    assert resolve_model_id("qwen3:4b") == "qwen3:4b"
+    assert set(MODEL_ID_BY_DISPLAY_NAME) == {
+        "Qwen3 4B",
+        "Qwen3 8B",
+        "Qwen3 14B Q4_K_M",
+        "Qwen3.6 27B",
+    }
+    with pytest.raises(ValueError, match="Unsupported model"):
+        resolve_model_id("totally-unknown:99b")
+
+
+def test_model_is_installed_accepts_compatible_tags() -> None:
+    installed = ["qwen3:4b", "qwen3:8b", "qwen3:14b"]
+    assert model_is_installed("qwen3:4b", installed)
+    assert model_is_installed("qwen3:8b", installed)
+    assert not model_is_installed("qwen3.6:27b", installed)
+    assert model_is_installed("qwen3:4b", ["qwen3:4b-q4_K_M"])
+
+
+def test_client_configure_accepts_display_name() -> None:
+    client = OllamaClient(model_id="Qwen3 8B")
+    assert client.model_id == "qwen3:8b"
+    client.configure(model_id="Qwen3 4B")
+    assert client.model_id == "qwen3:4b"
 
 
 def test_client_health_finds_exact_local_model() -> None:

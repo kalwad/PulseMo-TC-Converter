@@ -48,10 +48,21 @@ def _steps_schema(function_names: list[str], *, max_items: int = 22) -> dict[str
     }
 
 
-def _few_shot_example(config: DomainConfig, *, limit: int = 8) -> list[dict[str, str]]:
-    """Short format example only — keep prompts small for responsive local Qwen."""
+def _clip_text(text: str, *, limit: int) -> str:
+    """Keep prompt eval under ~30s by clipping very long BMS prose."""
 
-    return [
+    cleaned = str(text or "").strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    head = (limit * 2) // 3
+    tail = max(80, limit - head - 24)
+    return f"{cleaned[:head]}\n…[truncated]…\n{cleaned[-tail:]}"
+
+
+def _few_shot_examples(config: DomainConfig) -> dict[str, list[dict[str, str]]]:
+    """Compact format examples — impact snippet + generic stimulus pattern."""
+
+    impact = [
         {
             "function": step.function,
             "p1": step.p1,
@@ -60,9 +71,19 @@ def _few_shot_example(config: DomainConfig, *, limit: int = 8) -> list[dict[str,
             "p4": step.p4,
             "p5": step.p5,
         }
-        for step in config.canonical_sequence()[: max(1, limit)]
+        for step in config.canonical_sequence()[:4]
         if step.function and step.function != "empty"
     ]
+    generic = [
+        {"function": "xILWrite", "p1": "IgnitionStatus", "p2": "1", "p3": "", "p4": "", "p5": ""},
+        {"function": "wait", "p1": "2", "p2": "", "p3": "", "p4": "", "p5": ""},
+        {"function": "xILRead", "p1": "ContactorStatus", "p2": "", "p3": "", "p4": "", "p5": ""},
+        {"function": "xILRevertAll", "p1": "", "p2": "", "p3": "", "p4": "", "p5": ""},
+    ]
+    return {
+        "when_power_up_or_impact_described": impact,
+        "generic_stimulus_read_revert": generic,
+    }
 
 
 def build_user_prompt(case: NormalizedTestCase, config: DomainConfig) -> str:
@@ -72,8 +93,8 @@ def build_user_prompt(case: NormalizedTestCase, config: DomainConfig) -> str:
             "layout": "steps_as_columns",
             "rows": ["Function", "Parameter 1", "Parameter 2", "Parameter 3", "Parameter 4", "Parameter 5"],
             # Active steps only in the model response; empty padding is added later.
-            "maximum_active_steps": 20,
-            "target_active_steps": "12-20",
+            "maximum_active_steps": 18,
+            "target_active_steps": "8-18",
             "do_not_emit_empty_function": True,
         },
         "approved_functions": [
@@ -87,10 +108,11 @@ def build_user_prompt(case: NormalizedTestCase, config: DomainConfig) -> str:
         ],
         "canonical_variables": list(config.canonical_variables),
         "variable_aliases": config.aliases,
-        "few_shot_format_example": _few_shot_example(config, limit=6),
+        "few_shot_format_examples": _few_shot_examples(config),
         "domain_rules": (
             config.additional_prompt_rules
-            + "\nKeep the active sequence concise: usually 12–20 steps. "
+            + "\nKeep the active sequence concise: usually 8–18 steps. "
+            "Follow the source procedure for this sheet. "
             "Do not invent extra monitoring loops. Do not include empty steps."
         ),
         "source_test_case": {
@@ -98,13 +120,38 @@ def build_user_prompt(case: NormalizedTestCase, config: DomainConfig) -> str:
             "test_case_id": case.test_case_id,
             "sheet": case.sheet,
             "requirement_id": case.requirement_id,
-            "objective": case.objective,
-            "procedure": case.procedure,
-            "acceptance": case.acceptance,
+            "objective": _clip_text(case.objective, limit=400),
+            "procedure": _clip_text(case.procedure, limit=2200),
+            "acceptance": _clip_text(case.acceptance, limit=900),
         },
     }
     # Compact JSON keeps prompt eval faster on local Macs.
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def _normalize_function(name: str, allowed: set[str]) -> str:
+    text = str(name or "").strip()
+    if text in allowed:
+        return text
+    compact = text.lower().replace(" ", "").replace("_", "")
+    by_compact = {
+        item.lower().replace(" ", "").replace("_", ""): item for item in allowed
+    }
+    if compact in by_compact:
+        return by_compact[compact]
+    aliases = {
+        "write": "xILWrite",
+        "read": "xILRead",
+        "readcompare": "xILReadCompare",
+        "compare": "xILReadCompare",
+        "revert": "xILRevert",
+        "revertall": "xILRevertAll",
+        "init": "xILInit",
+        "sleep": "wait",
+        "delay": "wait",
+    }
+    mapped = aliases.get(compact, "")
+    return mapped if mapped in allowed else text
 
 
 def _parse_steps(decoded: dict[str, Any], allowed: set[str]) -> list[PipelineStep]:
@@ -115,8 +162,8 @@ def _parse_steps(decoded: dict[str, Any], allowed: set[str]) -> list[PipelineSte
     for item in raw_steps:
         if not isinstance(item, dict):
             continue
-        function = str(item.get("function", "")).strip()
-        if function not in allowed:
+        function = _normalize_function(str(item.get("function", "")), allowed)
+        if function not in allowed or function == "empty":
             continue
         steps.append(
             PipelineStep(
@@ -178,10 +225,10 @@ class QwenConverter:
                 decoded = self.client.chat(
                     system_prompt=system,
                     user_prompt=user_prompt,
-                    schema=_steps_schema(self.config.function_names, max_items=22),
+                    schema=_steps_schema(self.config.function_names, max_items=18),
                     temperature=0.1,
                     context_size=self.context_size,
-                    response_limit=900,
+                    response_limit=780,
                 )
                 raw_excerpt = json.dumps(decoded)[:2000]
                 model_steps = _parse_steps(decoded, set(self.config.function_names))

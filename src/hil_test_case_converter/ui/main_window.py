@@ -101,11 +101,11 @@ class MainWindow(QMainWindow):
     }
 
     WORKFLOW_SPECS = (
-        ("input", 1, "Input", "Choose source rows"),
+        ("input", 1, "Input", "Choose cases"),
         ("configuration", 2, "Configure", "Set options"),
-        ("conversion", 3, "Convert", "Run the demo"),
+        ("conversion", 3, "Convert", "Run live Qwen"),
         ("review", 4, "Review", "Check findings"),
-        ("export", 5, "Export", "Preview package"),
+        ("export", 5, "Export", "Write TC2"),
     )
 
     ROUTE_ALIASES = {
@@ -362,7 +362,8 @@ class MainWindow(QMainWindow):
         self.model_badge.hide()
         self.mode_badge = StatusBadge("DEMO MODE", "warning")
         self.mode_badge.setToolTip(
-            "The prototype does not read, modify, or export customer workbooks."
+            "Workspace mode: BMS Mode reads company procedures and writes TC2; "
+            "Demo Mode uses prepared sample data only."
         )
         layout.addWidget(self.mode_badge)
 
@@ -577,9 +578,13 @@ class MainWindow(QMainWindow):
     def show_product_guide(self) -> None:
         """Open the non-blocking, user-invoked product guide."""
 
-        if self._guide_dialog is None:
-            self._guide_dialog = ProductGuideDialog(self)
-            self._guide_dialog.navigate_requested.connect(self.navigate)
+        mode = str(getattr(self.state, "workspace_mode", "demo") or "demo")
+        if self._guide_dialog is not None:
+            self._guide_dialog.close()
+            self._guide_dialog.deleteLater()
+            self._guide_dialog = None
+        self._guide_dialog = ProductGuideDialog(self, workspace_mode=mode)
+        self._guide_dialog.navigate_requested.connect(self.navigate)
         self._guide_dialog.show()
         self._guide_dialog.raise_()
         self._guide_dialog.activateWindow()
@@ -722,16 +727,30 @@ class MainWindow(QMainWindow):
 
         selected = int(getattr(self.state, "selected_row_count", 0))
         if getattr(self.state, "workspace_mode", "demo") == "bms":
+            load_error = str(getattr(self.state, "workspace_load_error", "") or "")
             self.status_counts.setText(f"{selected} cases selected")
             self.status_mode.setText("BMS · LOCAL QWEN")
-            self.mode_badge.set_status("success", "BMS MODE")
-            self.mode_badge.setAccessibleDescription(
-                "Live BMS workspace converting selected cases with local Qwen."
-            )
+            if load_error:
+                self.mode_badge.set_status("danger", "BMS LOAD ERROR")
+                self.mode_badge.setToolTip(load_error)
+                self.mode_badge.setAccessibleDescription(
+                    f"BMS workbook failed to load: {load_error}"
+                )
+            else:
+                self.mode_badge.set_status("success", "BMS MODE")
+                self.mode_badge.setToolTip(
+                    "Live BMS workspace: reads company procedure Excel and writes TC2."
+                )
+                self.mode_badge.setAccessibleDescription(
+                    "Live BMS workspace converting selected cases with local Qwen."
+                )
         else:
             self.status_counts.setText(f"{selected} rows selected")
             self.status_mode.setText("SAMPLE DATA · LOCAL UI")
             self.mode_badge.set_status("warning", "DEMO MODE")
+            self.mode_badge.setToolTip(
+                "Demonstration workspace using prepared sample data only."
+            )
             self.mode_badge.setAccessibleDescription(
                 "Demonstration workspace using prepared sample data."
             )

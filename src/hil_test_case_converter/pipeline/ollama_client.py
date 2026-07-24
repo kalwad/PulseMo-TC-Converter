@@ -85,8 +85,14 @@ class PipelineOllamaClient:
         request_timeout: float = 90.0,
         cancel_event: threading.Event | None = None,
     ) -> None:
+        from hil_test_case_converter.core.model_profiles import resolve_model_id
+
         self.endpoint = _loopback_endpoint(endpoint)
-        self.model_id = str(model_id).strip() or self.DEFAULT_MODEL_ID
+        raw_model = str(model_id).strip() or self.DEFAULT_MODEL_ID
+        try:
+            self.model_id = resolve_model_id(raw_model)
+        except ValueError:
+            self.model_id = self.DEFAULT_MODEL_ID
         self.transport = transport or _http_transport
         self.request_timeout = max(5.0, float(request_timeout))
         self.cancel_event = cancel_event or threading.Event()

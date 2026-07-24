@@ -355,19 +355,22 @@ class DashboardPage(QWidget):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(4)
 
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         heading = QHBoxLayout()
-        title = QLabel("Demo services")
+        title = QLabel("Local services" if bms_mode else "Demo services")
         title.setProperty("role", "sectionTitle")
-        simulated = QLabel("SIMULATED")
+        simulated = QLabel("LIVE" if bms_mode else "SIMULATED")
         simulated.setProperty("role", "statusBadge")
-        simulated.setProperty("status", "info")
+        simulated.setProperty("status", "success" if bms_mode else "info")
         heading.addWidget(title)
         heading.addStretch(1)
         heading.addWidget(simulated)
         layout.addLayout(heading)
 
         subtitle = QLabel(
-            "These statuses demonstrate the planned product. No live AI service is contacted."
+            "Desktop app plus local Ollama / Qwen used for live BMS → TC2 conversion."
+            if bms_mode
+            else "These statuses demonstrate the planned product. No live AI service is contacted."
         )
         subtitle.setProperty("role", "muted")
         subtitle.setWordWrap(True)
@@ -375,17 +378,25 @@ class DashboardPage(QWidget):
         layout.addSpacing(6)
 
         layout.addWidget(
-            _HealthRow("Desktop app", "Local demonstration workspace", "Ready", "success")
+            _HealthRow(
+                "Desktop app",
+                "Conversion Studio workspace" if bms_mode else "Local demonstration workspace",
+                "Ready",
+                "success",
+            )
         )
         self.connection_health = _HealthRow(
             "AI connection",
-            "Ollama endpoint shown for design review",
-            "Demo",
-            "info",
+            "Local Ollama loopback endpoint" if bms_mode else "Ollama endpoint shown for design review",
+            "Local" if bms_mode else "Demo",
+            "success" if bms_mode else "info",
         )
         layout.addWidget(self.connection_health)
         self.model_health = _HealthRow(
-            "Mapping assistant", "Qwen model identity is illustrative", "Demo", "info"
+            "Mapping assistant",
+            "Approved local Qwen model" if bms_mode else "Qwen model identity is illustrative",
+            "Local" if bms_mode else "Demo",
+            "success" if bms_mode else "info",
         )
         layout.addWidget(self.model_health)
         self.document_health = _HealthRow(
@@ -468,13 +479,27 @@ class DashboardPage(QWidget):
             1 for issue in issues if "warning" in _enum_text(getattr(issue, "severity", "")).lower()
         )
 
+        bms_mode = getattr(self.state, "workspace_mode", "") == "bms"
         selected = int(getattr(self.state, "selected_row_count", rows))
-        self.metrics["rows"].set_value(selected, "From the sample input")
-        self.metrics["steps"].set_value(
-            int(getattr(self.state, "step_count", 16)),
-            "Prepared for review",
+        self.metrics["rows"].set_value(
+            selected,
+            "Selected for Convert" if bms_mode else "From the sample input",
         )
-        self.metrics["documents"].set_value(documents, "Example reference files")
+        step_count = int(getattr(self.state, "step_count", 0 if bms_mode else 16))
+        self.metrics["steps"].set_value(
+            step_count,
+            (
+                "After live Convert"
+                if bms_mode and not getattr(self.state, "conversion_completed", False)
+                else "Ready for review"
+                if bms_mode
+                else "Prepared for review"
+            ),
+        )
+        self.metrics["documents"].set_value(
+            documents,
+            "Reference documents" if bms_mode else "Example reference files",
+        )
         detail = f"{critical} critical · {review} to review · {warnings} notices"
         self.metrics["issues"].set_value(issue_total, detail)
 
@@ -482,10 +507,15 @@ class DashboardPage(QWidget):
         row_numbers = [int(getattr(row, "row_number", 0)) for row in source_rows]
         first_row = min(row_numbers, default=8)
         last_row = max(row_numbers, default=133)
+        case_total = len(source_rows)
         self.workspace_detail.setText(
             f"{getattr(self.state, 'workbook_name', 'Customer_BMS_Validation.xlsx')}"
             f"  •  {getattr(self.state, 'worksheet_name', 'Test Cases')}"
-            f"  •  Sample rows {first_row}–{last_row}"
+            + (
+                f"  •  {case_total} cases"
+                if bms_mode
+                else f"  •  Sample rows {first_row}–{last_row}"
+            )
         )
         self._refresh_runs()
 

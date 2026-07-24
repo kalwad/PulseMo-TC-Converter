@@ -209,10 +209,14 @@ def test_export_filename_and_optional_report_controls_update_live_and_reset(
     for issue in list(state.unresolved_issues):
         if issue.blocking:
             assert service.resolve_issue(issue.issue_id, apply_suggestion=True)
-    assert export.summary_rows["Optional reports"].text() == "2 selected"
+    assert export.summary_rows["Optional reports"].text() == "compliance.json"
+    assert not export.mapping_audit.isEnabled()
+    assert not export.diagnostic_summary.isEnabled()
 
-    export.diagnostic_summary.setChecked(True)
-    assert export.summary_rows["Optional reports"].text() == "3 selected"
+    export.validation_report.setChecked(False)
+    assert export.summary_rows["Optional reports"].text() == "workbook only"
+    export.validation_report.setChecked(True)
+    assert export.summary_rows["Optional reports"].text() == "compliance.json"
 
     export.output_name.clear()
     assert state.export_eligible
@@ -230,9 +234,9 @@ def test_export_filename_and_optional_report_controls_update_live_and_reset(
     service.reset()
     assert export.output_name.text() == export.DEFAULT_OUTPUT_NAME
     assert export.validation_report.isChecked()
-    assert export.mapping_audit.isChecked()
+    assert not export.mapping_audit.isChecked()
     assert not export.diagnostic_summary.isChecked()
-    assert export.summary_rows["Optional reports"].text() == "2 selected"
+    assert export.summary_rows["Optional reports"].text() == "compliance.json"
 
 
 def test_saved_configuration_values_flow_into_tc1_export_preview(

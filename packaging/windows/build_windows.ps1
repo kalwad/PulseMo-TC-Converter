@@ -227,6 +227,31 @@ default icon. Generate the multi-resolution ICO before a customer release.
     Copy-Item -LiteralPath (Join-Path $repoRoot "THIRD_PARTY_NOTICES.md") `
         -Destination $expectedDist -Force
 
+    # Ensure company workbooks ship next to the executable even if Nuitka data-file
+    # inclusion was skipped or renamed during packaging.
+    $workbookDestination = Join-Path $expectedDist "workbooks"
+    New-Item -ItemType Directory -Path $workbookDestination -Force | Out-Null
+    foreach ($workbookName in @(
+            "BMS_Test_Procedures_LB_6B_CR7.xlsx",
+            "TC2.xlsx"
+        )) {
+        $workbookSource = Join-Path $repoRoot $workbookName
+        if (-not (Test-Path -LiteralPath $workbookSource -PathType Leaf)) {
+            throw "Required workbook missing from repository root: $workbookName"
+        }
+        Copy-Item -LiteralPath $workbookSource `
+            -Destination (Join-Path $workbookDestination $workbookName) -Force
+    }
+
+    $domainSource = Join-Path $repoRoot "src\hil_test_case_converter\domains"
+    $domainDestination = Join-Path $expectedDist "hil_test_case_converter\domains"
+    if (-not (Test-Path -LiteralPath $domainSource -PathType Container)) {
+        throw "Domain package directory missing: $domainSource"
+    }
+    New-Item -ItemType Directory -Path $domainDestination -Force | Out-Null
+    Copy-Item -Path (Join-Path $domainSource "*") `
+        -Destination $domainDestination -Recurse -Force
+
     $pythonBase = (& $buildPython -c "import sys; print(sys.base_prefix)").Trim()
     $pythonLicenseCandidates = @(
         (Join-Path $pythonBase "LICENSE.txt"),

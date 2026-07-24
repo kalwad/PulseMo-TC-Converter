@@ -120,6 +120,8 @@ def test_page_and_shell_headings_do_not_render_explanatory_captions(
         "Name the standardized output, then confirm it is ready.",
         "Choose the approved actions and signal groups available to conversion.",
         "Check the demo suggestion engine and its supporting documents.",
+        # superseded AI subtitle — keep asserting the old demo line stays gone
+
         "Build a TC1 proposal, show every stage, and stop safely at any time.",
         "Compare the source with the proposed TC1 steps and resolve flagged items.",
         "Confirm the file name and complete any required review.",

@@ -28,6 +28,11 @@ from PySide6.QtWidgets import (
 )
 
 from ...core.domain import DocumentStatus
+from ...core.model_profiles import (
+    APPROVED_MODEL_DISPLAY_NAMES,
+    MODEL_ID_BY_DISPLAY_NAME,
+    resolve_model_id,
+)
 from ..components import (
     Card,
     PageHeader,
@@ -138,7 +143,7 @@ class AiRagPage(QWidget):
 
         self.header = PageHeader(
             "AI & Knowledge",
-            "Check the demo suggestion engine and its supporting documents.",
+            "Connect local Qwen and manage reference documents for conversion.",
         )
         layout.addWidget(self.header)
         layout.addWidget(self._build_model_card())
@@ -216,7 +221,7 @@ class AiRagPage(QWidget):
         model_title.setAccessibleDescription(model_title.toolTip())
         identity.addWidget(model_title)
         self.model_identity = make_label(
-            f"{getattr(self.state, 'model_name', 'Qwen3 14B Q4_K_M')} · local Ollama",
+            f"{getattr(self.state, 'model_name', 'Qwen3 4B')} · local Ollama",
             "muted",
         )
         identity.addWidget(self.model_identity)
@@ -287,16 +292,16 @@ class AiRagPage(QWidget):
                 getattr(
                     self.state,
                     "approved_models",
-                    ("Qwen3 14B Q4_K_M",),
+                    APPROVED_MODEL_DISPLAY_NAMES,
                 )
             )
         )
         self.model_selector.setCurrentText(
-            str(getattr(self.state, "model_name", "Qwen3 14B Q4_K_M"))
+            str(getattr(self.state, "model_name", "Qwen3 4B"))
         )
         self.model_selector.setAccessibleName("Approved local model profile")
         self.model_selector.setAccessibleDescription(
-            "Selects the local Ollama model used for prepared-sample suggestions."
+            "Selects the local Ollama model used for live conversion and suggestions."
         )
         self.model_selector.currentTextChanged.connect(self._select_model)
         facts_layout.addWidget(self.model_selector, 0, 1)
@@ -473,13 +478,15 @@ class AiRagPage(QWidget):
             ["Reference file", "Search status", "Passages", "Size", "Last indexed"]
         )
         documents = list(getattr(self.state, "documents", []))
+        bms_mode = getattr(self.state, "workspace_mode", "demo") == "bms"
         if documents:
             for document in documents:
                 self._append_document(
                     self._document_tuple(document),
                     str(getattr(document, "document_id", "")),
                 )
-        else:
+        elif not bms_mode:
+            # Demo harness only — BMS mode must not invent fake reference docs.
             for document in self.DOCUMENTS:
                 self._append_document(document)
 
@@ -721,30 +728,44 @@ class AiRagPage(QWidget):
         )
 
     def _select_model(self, name: str) -> None:
-        if self.model_service is not None:
-            model_ids = {
-                "Qwen3 14B Q4_K_M": "qwen3:14b",
-                "Qwen3.6 27B": "qwen3.6:27b",
-            }
+        display = str(name or "").strip()
+        if not display:
+            return
+        try:
+            model_id = resolve_model_id(
+                MODEL_ID_BY_DISPLAY_NAME.get(display, display)
+            )
+        except ValueError as exc:
+            _toast(self.state, str(exc), "error")
+            return
+
+        setter = getattr(self.state, "set_model_name", None)
+        if callable(setter):
+            setter(display)
+
+        if self.model_service is not None and self.service is not None:
             try:
-                self.service.set_model_configuration(model_id=model_ids.get(name, name))
+                self.service.set_model_configuration(model_id=model_id)
             except ValueError as exc:
                 _toast(self.state, str(exc), "error")
                 return
-            self.model_identity.setText(f"{name} · local Ollama")
+            window = self.window()
+            settings = getattr(window, "settings", None)
+            if settings is not None:
+                settings.setValue("model/id", model_id)
+                settings.sync()
+            self.model_identity.setText(f"{display} · local Ollama")
             _toast(
                 self.state,
-                f"Checking whether {name} is installed in local Ollama…",
+                f"Checking whether {display} ({model_id}) is installed in local Ollama…",
                 "info",
             )
             return
-        setter = getattr(self.state, "set_model_name", None)
-        if callable(setter):
-            setter(name)
-        self.model_identity.setText(f"{name} · managed by Ollama")
+
+        self.model_identity.setText(f"{display} · managed by Ollama")
         _toast(
             self.state,
-            f"Selected {name} as the demo model profile; no model was loaded.",
+            f"Selected {display} as the demo model profile; no model was loaded.",
             "info",
         )
 
@@ -1123,7 +1144,7 @@ class AiRagPage(QWidget):
                 prefix = "LOCAL" if self.model_service is not None else "DEMO"
                 self.model_badge.set_status(style, f"{prefix} · {text}")
                 self._sync_model_buttons()
-        model_name = str(getattr(self.state, "model_name", "Qwen3 14B Q4_K_M"))
+        model_name = str(getattr(self.state, "model_name", "Qwen3 4B"))
         if hasattr(self, "model_identity"):
             self.model_identity.setText(f"{model_name} · local Ollama")
         if hasattr(self, "model_selector") and self.model_selector.currentText() != model_name:

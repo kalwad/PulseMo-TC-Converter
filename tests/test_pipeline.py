@@ -10,11 +10,16 @@ import pytest
 from hil_test_case_converter.domains.registry import get_default_registry
 from hil_test_case_converter.pipeline.accuracy import compare_blocks, compare_workbooks
 from hil_test_case_converter.pipeline.bms_reader import (
+    load_all_bms_cases,
     load_cases_for_manifest,
     load_manifest,
     read_bms_sheet,
 )
-from hil_test_case_converter.pipeline.converter import QwenConverter, build_user_prompt
+from hil_test_case_converter.pipeline.converter import (
+    QwenConverter,
+    _normalize_function,
+    build_user_prompt,
+)
 from hil_test_case_converter.pipeline.domain_config import load_domain_config
 from hil_test_case_converter.pipeline.models import NormalizedTestCase, PipelineStep, TestCaseBlock
 from hil_test_case_converter.pipeline.repair import (
@@ -72,6 +77,56 @@ def test_read_impact_response_sheet() -> None:
     assert len(cases) >= 10
     ids = {case.test_case_id for case in cases}
     assert "TC_ImpactResponse_001" in ids
+
+
+def test_load_all_bms_cases_covers_diverse_sheets() -> None:
+    cases = load_all_bms_cases(BMS_INPUT)
+    sheets = {case.sheet for case in cases}
+    assert len(cases) >= 600
+    assert "Impact Response" in sheets
+    assert "SOC" in sheets
+    assert "Contactor Control" in sheets
+
+
+def test_normalize_function_aliases() -> None:
+    allowed = {"xILWrite", "xILRead", "wait", "xILRevertAll", "empty"}
+    assert _normalize_function("xilwrite", allowed) == "xILWrite"
+    assert _normalize_function("Write", allowed) == "xILWrite"
+    assert _normalize_function("delay", allowed) == "wait"
+
+
+def test_load_selected_cases_fails_loud_on_missing_ids() -> None:
+    from hil_test_case_converter.core.domain import SourceRow
+    from hil_test_case_converter.core.live_conversion import _load_selected_cases
+
+    rows = [
+        SourceRow(
+            row_number=9999,
+            worksheet="Impact Response",
+            test_case_id="TC_DOES_NOT_EXIST",
+            requirement_id="",
+            description="",
+            precondition="",
+            action="",
+            expected_result="",
+            variable="",
+            value="",
+            unit="",
+            selected=True,
+        )
+    ]
+    with pytest.raises(ValueError, match="could not be loaded"):
+        _load_selected_cases(BMS_INPUT, rows)
+
+
+def test_bms_workspace_has_no_fake_history() -> None:
+    from hil_test_case_converter.core.gold_workspace import build_bms_workspace
+
+    fixture, _format_steps, _blocks = build_bms_workspace()
+    assert fixture.documents == []
+    assert fixture.runs == []
+    assert len(fixture.source_rows) >= 600
+    assert any(item.name == "xILWrite" for item in fixture.library_definitions)
 
 
 def test_domain_registry_and_bms_config() -> None:
@@ -151,7 +206,9 @@ def test_user_prompt_contains_tc2_contract() -> None:
     prompt = build_user_prompt(case, config)
     payload = json.loads(prompt)
     assert payload["output_contract"]["template"] == "TC2.xlsx"
-    assert payload["few_shot_format_example"][0]["function"] == "xILWrite"
+    examples = payload["few_shot_format_examples"]
+    assert examples["when_power_up_or_impact_described"][0]["function"] == "xILWrite"
+    assert examples["generic_stimulus_read_revert"][-1]["function"] == "xILRevertAll"
 
 
 @pytest.mark.ollama

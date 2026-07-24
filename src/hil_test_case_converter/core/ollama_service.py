@@ -25,6 +25,12 @@ from .domain import (
     SourceRow,
     ValidationSeverity,
 )
+from .model_profiles import (
+    DISPLAY_NAME_BY_MODEL_ID,
+    MODEL_ID_BY_DISPLAY_NAME,
+    model_is_installed,
+    resolve_model_id,
+)
 
 JsonObject = dict[str, Any]
 Transport = Callable[[str, str, JsonObject | None, float], Mapping[str, Any]]
@@ -99,7 +105,7 @@ class OllamaClient:
         request_timeout: float = 300.0,
     ) -> None:
         self.endpoint = _loopback_endpoint(endpoint)
-        self.model_id = str(model_id).strip() or self.DEFAULT_MODEL_ID
+        self.model_id = resolve_model_id(model_id) if str(model_id).strip() else self.DEFAULT_MODEL_ID
         self.transport = transport or _http_transport
         self.request_timeout = max(5.0, float(request_timeout))
 
@@ -112,10 +118,7 @@ class OllamaClient:
         if endpoint is not None:
             self.endpoint = _loopback_endpoint(endpoint)
         if model_id is not None:
-            normalized = str(model_id).strip()
-            if not normalized:
-                raise ValueError("The Ollama model identifier cannot be blank")
-            self.model_id = normalized
+            self.model_id = resolve_model_id(model_id)
 
     def _request(
         self,
@@ -141,14 +144,11 @@ class OllamaClient:
             for item in models
             if isinstance(item, Mapping) and item.get("name")
         ]
-        model_installed = self.model_id in installed or (
-            f"{self.model_id}:latest" in installed and ":" not in self.model_id
-        )
         return {
             "endpoint": self.endpoint,
             "version": str(version_response.get("version", "Unknown")),
             "model_id": self.model_id,
-            "model_installed": model_installed,
+            "model_installed": model_is_installed(self.model_id, installed),
             "installed_models": installed,
         }
 
@@ -451,12 +451,8 @@ class OllamaModelService(QObject):
     analysis_ready = Signal(object)
     busy_changed = Signal(bool)
 
-    DISPLAY_NAMES = {
-        "qwen3:4b": "Qwen3 4B",
-        "qwen3:8b": "Qwen3 8B",
-        "qwen3:14b": "Qwen3 14B Q4_K_M",
-        "qwen3.6:27b": "Qwen3.6 27B",
-    }
+    DISPLAY_NAMES = DISPLAY_NAME_BY_MODEL_ID
+    MODEL_IDS = MODEL_ID_BY_DISPLAY_NAME
 
     def __init__(
         self,
@@ -588,9 +584,17 @@ class OllamaModelService(QObject):
             installed = bool(result.get("model_installed", False))
             self.state.model_runtime_version = str(result.get("version", "Unknown"))
             self.state.model_installed = installed
-            self.state.model_last_error = (
-                "" if installed else f"{self.client.model_id} is not installed"
-            )
+            if installed:
+                self.state.model_last_error = ""
+            else:
+                installed_names = ", ".join(
+                    str(name) for name in result.get("installed_models", []) if name
+                ) or "(none)"
+                self.state.model_last_error = (
+                    f"{self.client.model_id} is not installed in local Ollama. "
+                    f"Installed: {installed_names}. "
+                    f"Run: ollama pull {self.client.model_id}"
+                )
             self.state.set_model_status(
                 ModelStatus.READY if installed else ModelStatus.UNAVAILABLE
             )

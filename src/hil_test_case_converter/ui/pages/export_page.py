@@ -139,18 +139,20 @@ class ExportPage(ScrollPage):
         options_layout.setContentsMargins(0, 0, 0, 0)
         options_layout.setSpacing(7)
 
-        self.validation_report = QCheckBox("Include validation report (.json)")
+        self.validation_report = QCheckBox("Include compliance report (.json)")
         self.validation_report.setChecked(True)
-        self.mapping_audit = QCheckBox("Include source-to-output mapping audit (.csv)")
-        self.mapping_audit.setChecked(True)
-        self.diagnostic_summary = QCheckBox("Include diagnostic summary")
+        self.validation_report.setToolTip(
+            "Writes a sidecar .compliance.json next to the TC2 workbook."
+        )
+        # Honest options only — mapping CSV / diagnostic summary are not implemented yet.
+        self.mapping_audit = QCheckBox("Source-to-output mapping audit (.csv) — not available yet")
+        self.mapping_audit.setChecked(False)
+        self.mapping_audit.setEnabled(False)
+        self.diagnostic_summary = QCheckBox("Diagnostic summary — not available yet")
+        self.diagnostic_summary.setChecked(False)
+        self.diagnostic_summary.setEnabled(False)
         self.output_name.textChanged.connect(self._output_options_changed)
-        for checkbox in (
-            self.validation_report,
-            self.mapping_audit,
-            self.diagnostic_summary,
-        ):
-            checkbox.toggled.connect(self._output_options_changed)
+        self.validation_report.toggled.connect(self._output_options_changed)
         options_layout.addWidget(self.validation_report)
         options_layout.addWidget(self.mapping_audit)
         options_layout.addWidget(self.diagnostic_summary)
@@ -323,13 +325,17 @@ class ExportPage(ScrollPage):
             )
         )
         self.summary_rows: dict[str, QLabel] = {}
+        unused_key = "Unused TC2 columns" if self._bms_mode else "Unused TC1 rows"
+        confidence_key = (
+            "Average step confidence" if self._bms_mode else "Average demo confidence"
+        )
         for key, value in [
             ("Proposed steps", "—"),
-            ("Unused TC1 rows", "—"),
+            (unused_key, "—"),
             ("Unused-row policy", "empty in the Function column"),
             ("Rows 107–108", "Preserved"),
-            ("Average demo confidence", "—"),
-            ("Optional reports", "2 selected"),
+            (confidence_key, "—"),
+            ("Optional reports", "compliance.json" if self._bms_mode else "2 selected"),
             ("Original template", "Kept unchanged"),
         ]:
             row = QHBoxLayout()
@@ -432,7 +438,10 @@ class ExportPage(ScrollPage):
             destination = str(Path(folder) / output_name)
         else:
             destination = str(PureWindowsPath(folder) / output_name)
-        if self.service.simulate_export(destination):
+        if self.service.simulate_export(
+            destination,
+            include_compliance_report=bool(self.validation_report.isChecked()),
+        ):
             if self._bms_mode:
                 self._emit_toast(
                     f"TC2 workbook written to {destination}",
@@ -544,8 +553,13 @@ class ExportPage(ScrollPage):
         step_count = int(
             getattr(self.state, "step_count", len(getattr(self.state, "proposed_steps", [])))
         )
+        unused_key = "Unused TC2 columns" if self._bms_mode else "Unused TC1 rows"
+        confidence_key = (
+            "Average step confidence" if self._bms_mode else "Average demo confidence"
+        )
         self.summary_rows["Proposed steps"].setText(str(step_count))
-        self.summary_rows["Unused TC1 rows"].setText(str(max(0, 100 - step_count)))
+        if unused_key in self.summary_rows:
+            self.summary_rows[unused_key].setText(str(max(0, 100 - step_count)))
         self.summary_rows["Unused-row policy"].setText(
             f"empty in E{7 + step_count}:E106"
             if step_count < 100
@@ -558,12 +572,12 @@ class ExportPage(ScrollPage):
         ]
         scores = [score * 100 if 0 <= score <= 1 else score for score in scores]
         average = sum(scores) / len(scores) if scores else 0
-        self.summary_rows["Average demo confidence"].setText(f"{average:.0f}%")
-        artifacts = sum(
-            checkbox.isChecked()
-            for checkbox in (self.validation_report, self.mapping_audit, self.diagnostic_summary)
+        if confidence_key in self.summary_rows:
+            self.summary_rows[confidence_key].setText(f"{average:.0f}%")
+        artifacts = 1 if self.validation_report.isChecked() else 0
+        self.summary_rows["Optional reports"].setText(
+            "compliance.json" if artifacts else "workbook only"
         )
-        self.summary_rows["Optional reports"].setText(f"{artifacts} selected")
         self.summary_rows["Original template"].setText(
             "Formatting + O7:O16 preserved"
         )
@@ -608,7 +622,7 @@ class ExportPage(ScrollPage):
         self.output_name.setCursorPosition(0)
         self.output_path.setCursorPosition(0)
         self.validation_report.setChecked(True)
-        self.mapping_audit.setChecked(True)
+        self.mapping_audit.setChecked(False)
         self.diagnostic_summary.setChecked(False)
         self.refresh()
 

@@ -15,6 +15,7 @@ aliases:
     - Power Supply
     - Power Key
     - VCU power supply
+    - DC Power
   IgnitionStatus:
     - KL15
     - CmdIgnSts
@@ -22,6 +23,10 @@ aliases:
     - Ignition
     - Ignition Status
     - RUN
+    - START
+    - IGN_START
+    - IGN_LK
+    - Initialization
   CrashDetection:
     - Crash
     - IMPACT
@@ -32,6 +37,8 @@ aliases:
   HVIL:
     - High Voltage Interlock
     - HV interlock
+    - BPCMInterlockSts
+    - Interlock Status
   LOI:
     - Loss of Isolation
     - Isolation
@@ -39,11 +46,20 @@ aliases:
     - Pack Voltage
     - HVBat
     - Cell Voltage
+    - HVBatCellVoltage
+    - HVBatCellVoltage_Cellxxx
+    - BPCM_Cell_Volt_Min
+    - BPCM_Cell_Volt_Max
+    - all Cell Voltages
   BusVoltage:
     - Bus Voltage
     - HV bus
+    - HV Bus Voltage
   ContactorStatus:
     - Contactor
     - BPCM_HV_Trac_Main_Contac_Sts
     - Contactors
     - Close contactor
+    - BMS_HV_TracCntctr_Cmd_PT
+    - Main Contactor
+    - Traction Contactor

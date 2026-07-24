@@ -209,14 +209,25 @@ class SettingsPage(ScrollPage):
         )
         self.endpoint.setAccessibleName("Local Ollama endpoint")
         self.model = QComboBox()
-        self.model.addItem("Qwen3 4B (recommended · ~15–30s/case)", "qwen3:4b")
-        self.model.addItem("Qwen3 8B (higher quality · slower)", "qwen3:8b")
-        self.model.addItem("Qwen3 14B Q4_K_M (slowest small-machine option)", "qwen3:14b")
-        self.model.addItem("Qwen3.6 27B (not recommended for Convert)", "qwen3.6:27b")
-        current_model = self.model.findData(
-            str(getattr(self.state, "model_id", "qwen3:4b"))
+        from hil_test_case_converter.core.model_profiles import (
+            APPROVED_MODEL_PROFILES,
+            resolve_model_id,
         )
-        self.model.setCurrentIndex(max(0, current_model))
+
+        for display, model_id in APPROVED_MODEL_PROFILES:
+            suffix = {
+                "qwen3:4b": "recommended · ~15–30s/case",
+                "qwen3:8b": "higher quality · slower",
+                "qwen3:14b": "slower on small machines",
+                "qwen3.6:27b": "not recommended for Convert",
+            }.get(model_id, "")
+            label = f"{display} ({suffix})" if suffix else display
+            self.model.addItem(label, model_id)
+        try:
+            current_id = resolve_model_id(str(getattr(self.state, "model_id", "qwen3:4b")))
+        except ValueError:
+            current_id = "qwen3:4b"
+        self.model.setCurrentIndex(max(0, self.model.findData(current_id)))
         self.model.setAccessibleName("Local Qwen model")
         self.logging = QComboBox()
         self.logging.addItems(["Information", "Warning", "Debug (support only)"])
@@ -368,7 +379,13 @@ class SettingsPage(ScrollPage):
 
     def _save_ai_connection(self) -> None:
         endpoint = self.endpoint.text().strip()
-        model_id = str(self.model.currentData())
+        from hil_test_case_converter.core.model_profiles import resolve_model_id
+
+        try:
+            model_id = resolve_model_id(str(self.model.currentData() or ""))
+        except ValueError as exc:
+            self._emit_toast(str(exc), "error")
+            return
         try:
             configured = self.service.set_model_configuration(
                 endpoint=endpoint,

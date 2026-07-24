@@ -53,12 +53,19 @@ def create_application(
                 OllamaClient.DEFAULT_ENDPOINT,
             )
         )
-        model_id = str(
+        from hil_test_case_converter.core.model_profiles import resolve_model_id
+
+        raw_model_id = str(
             app_settings.value(
                 "model/id",
                 OllamaClient.DEFAULT_MODEL_ID,
             )
         )
+        try:
+            model_id = resolve_model_id(raw_model_id)
+        except ValueError:
+            model_id = OllamaClient.DEFAULT_MODEL_ID
+            app_settings.setValue("model/id", model_id)
         try:
             client = OllamaClient(endpoint=endpoint, model_id=model_id)
         except ValueError:

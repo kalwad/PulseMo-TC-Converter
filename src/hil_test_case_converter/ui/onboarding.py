@@ -20,11 +20,11 @@ from .components import Card, StatusBadge, make_button, make_label, themed_icon
 
 
 class ProductGuideDialog(QDialog):
-    """Reopenable guide that explains the workflow and prototype boundaries."""
+    """Reopenable guide that explains the workflow and product boundaries."""
 
     navigate_requested = Signal(str)
 
-    WORKFLOW = (
+    WORKFLOW_DEMO = (
         (
             "input",
             "1",
@@ -36,7 +36,7 @@ class ProductGuideDialog(QDialog):
             "configuration",
             "2",
             "Set up conversion",
-            "Confirm the Input selection, name the TC1 output, and check readiness.",
+            "Confirm the Input selection, name the output, and check readiness.",
             "fa6s.sliders",
         ),
         (
@@ -50,26 +50,73 @@ class ProductGuideDialog(QDialog):
             "review",
             "4",
             "Review results",
-            "Compare sample source instructions with proposed TC1 steps and resolve findings.",
+            "Compare sample source instructions with proposed steps and resolve findings.",
             "fa6s.magnifying-glass",
         ),
         (
             "export",
             "5",
             "Export",
-            "Confirm output readiness and preview what a future generated workbook will contain.",
+            "Confirm output readiness in the simulated export path.",
             "fa6s.file-export",
         ),
     )
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    WORKFLOW_BMS = (
+        (
+            "input",
+            "1",
+            "Choose cases",
+            "Select BMS procedure cases from the loaded company workbook.",
+            "fa6s.file-excel",
+        ),
+        (
+            "configuration",
+            "2",
+            "Set up conversion",
+            "Confirm selection, TC2 output naming, and local Qwen readiness.",
+            "fa6s.sliders",
+        ),
+        (
+            "conversion",
+            "3",
+            "Run live Qwen",
+            "Convert each selected case to company-standard TC2 steps locally.",
+            "fa6s.play",
+        ),
+        (
+            "review",
+            "4",
+            "Review compliance",
+            "Check approved function/signal naming before export.",
+            "fa6s.magnifying-glass",
+        ),
+        (
+            "export",
+            "5",
+            "Export TC2",
+            "Write a real TC2-layout Excel workbook (optional compliance JSON).",
+            "fa6s.file-export",
+        ),
+    )
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        workspace_mode: str = "demo",
+    ) -> None:
         super().__init__(parent)
+        self.workspace_mode = workspace_mode
+        self.WORKFLOW = (
+            self.WORKFLOW_BMS if workspace_mode == "bms" else self.WORKFLOW_DEMO
+        )
         self.setObjectName("productGuideDialog")
-        self.setWindowTitle("HIL Converter — Product Guide")
+        self.setWindowTitle("Conversion Studio — Product Guide")
         self.setModal(False)
         self.setMinimumSize(760, 570)
         self.resize(860, 650)
-        self.setAccessibleName("HIL Test Case Converter product guide")
+        self.setAccessibleName("Conversion Studio product guide")
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 18)
@@ -82,13 +129,16 @@ class ProductGuideDialog(QDialog):
         mark.setFixedSize(42, 42)
         heading.addWidget(mark)
 
-        guide_title = make_label("How to use HIL Converter", "dialogTitle")
+        guide_title = make_label("How to use Conversion Studio", "dialogTitle")
         guide_title.setToolTip(
-            "A plain-language guide to the sample workflow and terms shown in the app."
+            "A plain-language guide to the conversion workflow and product scope."
         )
         guide_title.setAccessibleDescription(guide_title.toolTip())
         heading.addWidget(guide_title, 1)
-        heading.addWidget(StatusBadge("DEMO WORKSPACE", "warning"))
+        if workspace_mode == "bms":
+            heading.addWidget(StatusBadge("BMS WORKSPACE", "success"))
+        else:
+            heading.addWidget(StatusBadge("DEMO WORKSPACE", "warning"))
         root.addLayout(heading)
 
         tabs = QTabWidget()
@@ -146,16 +196,30 @@ class ProductGuideDialog(QDialog):
         notice.layout_.addWidget(notice_icon)
         notice_copy = QVBoxLayout()
         notice_copy.setSpacing(2)
-        notice_copy.addWidget(make_label("This build uses sample data", "sectionTitle"))
-        notice_copy.addWidget(
-            make_label(
-                "A sample input and a prepared review proposal are already loaded so every screen "
-                "can be evaluated immediately. Local Qwen can analyze those normalized sample "
-                "rows. The app does not read a company workbook or create an Excel file.",
-                "muted",
-                word_wrap=True,
+        if self.workspace_mode == "bms":
+            notice_copy.addWidget(
+                make_label("This build converts real BMS procedures", "sectionTitle")
             )
-        )
+            notice_copy.addWidget(
+                make_label(
+                    "The company BMS workbook is loaded for case selection. Convert runs local "
+                    "Qwen to rewrite each selected case into TC2 steps, then Export writes a real "
+                    "Excel workbook. Review checks company-standard naming before export.",
+                    "muted",
+                    word_wrap=True,
+                )
+            )
+        else:
+            notice_copy.addWidget(make_label("This build uses sample data", "sectionTitle"))
+            notice_copy.addWidget(
+                make_label(
+                    "A sample input and a prepared review proposal are already loaded so every "
+                    "screen can be evaluated immediately. Local Qwen can analyze those normalized "
+                    "sample rows. Demo Mode does not read a company workbook or create an Excel file.",
+                    "muted",
+                    word_wrap=True,
+                )
+            )
         notice.layout_.addLayout(notice_copy, 1)
         content.addWidget(notice)
 
@@ -277,30 +341,64 @@ class ProductGuideDialog(QDialog):
         columns = QGridLayout()
         columns.setHorizontalSpacing(12)
         columns.setVerticalSpacing(12)
-        working = self._capability_card(
-            "Available to try now",
-            "success",
-            (
-                "Navigate every product screen",
-                "Change theme and UI preferences",
-                "Sort, filter, select, and edit sample tables",
-                "Analyze normalized sample rows with local Qwen",
-                "Run, cancel, and restart the sample conversion",
-                "Resolve sample findings and unlock simulated export",
-                "Reset the complete sample workspace",
-            ),
-        )
-        planned = self._capability_card(
-            "Demonstrated, not connected yet",
-            "warning",
-            (
-                "Importing an unknown company workbook",
-                "Detecting arbitrary source column formats",
-                "Searching or indexing supporting documents",
-                "Measuring real conversion accuracy",
-                "Creating or opening an output Excel file",
-            ),
-        )
+        if self.workspace_mode == "bms":
+            working = self._capability_card(
+                "Available now",
+                "success",
+                (
+                    "Load all BMS procedure sheets from the company workbook",
+                    "Select cases and run live local Qwen conversion",
+                    "Cancel mid-stream and restart cleanly",
+                    "Review company-standard compliance findings",
+                    "Export a real TC2 Excel workbook + optional compliance JSON",
+                    "Switch approved local models (4B / 8B / 14B / 27B)",
+                ),
+            )
+            planned = self._capability_card(
+                "Not in this release",
+                "warning",
+                (
+                    "Arbitrary non-BMS workbook schemas",
+                    "ADAS / Charging domain conversion packs",
+                    "Document search / RAG indexing",
+                    "Guaranteed unattended accuracy without human review",
+                ),
+            )
+            safety_copy = (
+                "Qwen stays on the local loopback Ollama endpoint. Convert rewrites selected "
+                "BMS cases; Export writes TC2 output you choose. Always review before releasing "
+                "converted procedures."
+            )
+        else:
+            working = self._capability_card(
+                "Available to try now",
+                "success",
+                (
+                    "Navigate every product screen",
+                    "Change theme and UI preferences",
+                    "Sort, filter, select, and edit sample tables",
+                    "Analyze normalized sample rows with local Qwen",
+                    "Run, cancel, and restart the sample conversion",
+                    "Resolve sample findings and unlock simulated export",
+                    "Reset the complete sample workspace",
+                ),
+            )
+            planned = self._capability_card(
+                "Demonstrated, not connected yet",
+                "warning",
+                (
+                    "Importing an unknown company workbook",
+                    "Detecting arbitrary source column formats",
+                    "Searching or indexing supporting documents",
+                    "Measuring real conversion accuracy",
+                    "Creating or opening an output Excel file",
+                ),
+            )
+            safety_copy = (
+                "The source rows and supporting documents are prepared demonstration data. "
+                "Qwen requests stay on the configured loopback Ollama endpoint. The demo "
+                "workflow does not modify a company workbook or write an output file."
+            )
         columns.addWidget(working, 0, 0)
         columns.addWidget(planned, 0, 1)
         columns.setColumnStretch(0, 1)
@@ -311,9 +409,7 @@ class ProductGuideDialog(QDialog):
         safety.layout_.addWidget(make_label("Safe to explore", "sectionTitle"))
         safety.layout_.addWidget(
             make_label(
-                "The source rows and supporting documents are prepared demonstration data. "
-                "Qwen requests stay on the configured loopback Ollama endpoint. The workflow "
-                "does not modify a company workbook or write an output file.",
+                safety_copy,
                 "muted",
                 word_wrap=True,
             )
