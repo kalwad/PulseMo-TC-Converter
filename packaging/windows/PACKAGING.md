@@ -1,8 +1,9 @@
 # Windows packaging
 
 This kit creates an installed, standalone Windows 11 application for
-**Conversion Studio** by Pulsemo. It deliberately does not use Nuitka one-file
-mode (so `assets/fonts` and workbooks remain real files beside the exe).
+**Conversion Studio** by Pulsemo (product version **1.0.0**). It deliberately
+does not use Nuitka one-file mode (so `assets/fonts` and workbooks remain real
+files beside the exe).
 
 ## Outputs
 
@@ -13,6 +14,9 @@ dist/Conversion_Studio_Setup_1.0.0.exe
 
 No executable has been built or validated in the macOS source workspace — run
 this kit on a Windows 11 x64 machine before any customer hand-off.
+
+**Unsigned by default.** Treat the installer as an internal/smoke artifact until
+Authenticode signing + SmartScreen checks are complete (see [Release sequence](#release-sequence-clean-windows-11-vm)).
 
 The build copies these runtime data files into the distributable:
 
@@ -27,6 +31,22 @@ missing from the standalone folder.
 If the BMS workbook is missing at runtime, the app stays in BMS mode and blocks
 Convert with an error — it does **not** silently fall back to Demo Mode.
 
+## Local-only workbooks (not in git)
+
+Customer Excel inputs and the TC2 format sample are **proprietary and gitignored**.
+They are not present after a normal `git clone`.
+
+Before building, place both files at the **repository root** on the build machine:
+
+- `BMS_Test_Procedures_LB_6B_CR7.xlsx`
+- `TC2.xlsx`
+
+`build_windows.ps1` copies them into `workbooks/` next to the executable. The
+script fails if either file is missing.
+
+Alternatively set `HIL_DATA_DIR` at runtime to a folder that contains those files
+(or a `workbooks/` subfolder).
+
 ## Prerequisites
 
 - Clean Windows 11 x64 machine or VM
@@ -36,6 +56,8 @@ Convert with an error — it does **not** silently fall back to Demo Mode.
 - Inno Setup 6.7, with `ISCC.exe` available on `PATH` or in its default folder
 - Network access for the first dependency/compiler-tool download
 - Local Ollama + an approved Qwen model on the test machine (runtime dependency)
+- **Local copies** of the BMS + TC2 workbooks at repo root (see above)
+- Code-signing certificate (Authenticode) for any external / customer distribution
 
 Run the build from an **x64 Native Tools Command Prompt for VS** when possible,
 then invoke PowerShell from that prompt. This ensures `dumpbin` and the compiler
@@ -61,7 +83,7 @@ customer-release candidate.
 
 ## Build
 
-From the repository root:
+From the repository root (with workbooks already present):
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
@@ -89,6 +111,23 @@ Python license, verifies fonts/logo/platform plugin, and invokes Inno Setup.
 `packaging/windows/pysidedeploy.spec` is copied to `build/windows` before use
 because `pyside6-deploy` updates its configuration. The checked-in file is not
 modified.
+
+## Release sequence (clean Windows 11 VM)
+
+1. Clone the private repo; copy BMS + TC2 workbooks to the repository root.
+2. Install build prerequisites (Python 3.11, VS Build Tools, Inno Setup 6.7).
+3. Run `.\packaging\windows\build_windows.ps1 -Clean`.
+4. Install the **unsigned** `Conversion_Studio_Setup_1.0.0.exe` as a standard user.
+5. Smoke test: Settings → choose model → Input Impact Response **12–12** →
+   Convert → Review → Export. Confirm files under `Documents\HIL Exports\`
+   (workbook, audit JSON, `logs\conversion-studio.log`).
+6. Complete the [Windows UI parity checklist](#windows-ui-parity-checklist-non-negotiable)
+   at 100% / 125% / 150% scaling.
+7. Sign the installer (and ideally the `.exe`) with **Authenticode**.
+8. Re-install the signed build; verify SmartScreen / reputation behavior on a
+   second clean machine when possible.
+9. Only then treat the build as a customer / OEM candidate (pending legal
+   approval of Qt/Inno/model terms — see Distribution gates).
 
 ## Windows UI parity checklist (non-negotiable)
 
@@ -124,3 +163,5 @@ Validate on a clean Windows 11 x64 standard-user account at **100%, 125%, and
   requested license before customer distribution when applicable.
 - Apply Authenticode signing and test SmartScreen reputation; signing is not
   performed by this script.
+- Confirm local-only workbooks were supplied on the build machine and shipped
+  only inside the private distributable (never committed to git).

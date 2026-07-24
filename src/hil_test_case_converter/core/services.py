@@ -416,7 +416,44 @@ class DemoWorkflowService(QObject):
             running=True,
             elapsed_seconds=int(total_elapsed),
         )
+        # Log each case as it finishes so Run activity fills during the run
+        # (not only after the whole batch completes).
+        if stage in {"complete_case", "error"}:
+            self._record_live_case_activity(details, progress=percent)
         self.ticked.emit(percent, WorkflowStage.CONVERTING)
+
+    def _record_live_case_activity(
+        self, details: dict, *, progress: int | None = None
+    ) -> None:
+        case_id = str(details.get("case_id") or "?")
+        seconds = float(
+            details.get("case_elapsed")
+            or details.get("last_case_seconds")
+            or details.get("seconds")
+            or 0.0
+        )
+        ok = bool(details.get("ok", str(details.get("stage") or "") == "complete_case"))
+        step_count = int(details.get("step_count") or 0)
+        error = str(details.get("error") or "")
+        timing = {
+            "case_id": case_id,
+            "seconds": round(seconds, 2),
+            "ok": ok,
+            "step_count": step_count,
+        }
+        if not ok and error:
+            timing["error"] = error
+        self.state.conversion_case_timings = [
+            *list(self.state.conversion_case_timings or []),
+            timing,
+        ]
+        if ok:
+            message = f"{case_id}: {seconds:.1f}s · {step_count} steps"
+            level = "INFO"
+        else:
+            message = f"{case_id}: failed after {seconds:.1f}s · {error}"
+            level = "ERROR"
+        self._add_activity(level, message, progress=progress)
 
     def _on_live_finished(self, success: bool, payload: object) -> None:
         self._live_elapsed_timer.stop()
@@ -510,20 +547,11 @@ class DemoWorkflowService(QObject):
             running=False,
             elapsed_seconds=int(total_seconds),
         )
-        # Per-case timing activity lines for the boss-facing log.
-        for timing in self.state.conversion_case_timings:
-            case_id = timing.get("case_id", "?")
-            seconds = float(timing.get("seconds") or 0.0)
-            ok = bool(timing.get("ok", True))
-            self._add_activity(
-                "INFO" if ok else "ERROR",
-                (
-                    f"{case_id}: {seconds:.1f}s · {timing.get('step_count', 0)} steps"
-                    if ok
-                    else f"{case_id}: failed after {seconds:.1f}s · {timing.get('error', '')}"
-                ),
-                progress=100,
-            )
+        # Prefer worker timings (authoritative) when present; per-case Run
+        # activity lines were already emitted live in _on_live_progress.
+        finished_timings = list(data.get("timings") or [])
+        if finished_timings:
+            self.state.conversion_case_timings = finished_timings
         self._add_activity(
             "INFO",
             (

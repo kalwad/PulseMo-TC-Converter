@@ -308,16 +308,17 @@ class LiveConversionWorker(QObject):
                         result.elapsed_seconds or (time.monotonic() - case_started)
                     )
                     results.append(result)
+                    step_count = sum(
+                        1
+                        for step in result.steps
+                        if step.function and step.function != "empty"
+                    )
                     timings.append(
                         {
                             "case_id": case.test_case_id,
                             "output_tc_id": result.output_tc_id,
                             "seconds": round(case_seconds, 2),
-                            "step_count": sum(
-                                1
-                                for step in result.steps
-                                if step.function and step.function != "empty"
-                            ),
+                            "step_count": step_count,
                             "used_cache": bool(result.used_cache),
                             "model_id": result.model_id,
                             "ok": True,
@@ -337,6 +338,8 @@ class LiveConversionWorker(QObject):
                             "total_elapsed": time.monotonic() - started,
                             "stage": "complete_case",
                             "last_case_seconds": case_seconds,
+                            "step_count": step_count,
+                            "ok": True,
                         },
                     )
                 except OllamaCancelled:
@@ -373,6 +376,7 @@ class LiveConversionWorker(QObject):
                             "total_elapsed": time.monotonic() - started,
                             "stage": "error",
                             "error": str(exc),
+                            "ok": False,
                         },
                     )
 

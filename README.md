@@ -8,12 +8,16 @@ Desktop app that converts customer **BMS Excel test procedures** into company
 | **Brand** | Pulsemo |
 | **Product** | Conversion Studio |
 | **Version** | `1.0.0` |
+| **Status** | Supervised pilot / investor demos — **not** a signed OEM ship |
 | **Repo** | https://github.com/kalwad/PulseMo-TC-Converter.git |
 
 **What 1.0.0 means:** BMS-only supervised local conversion is production-hardened
 (audit trail, export gates, file logs, sheet-scoped case selection, JSON salvage).
 It does **not** mean a signed Windows installer, unattended fleet deployment, or
 an accuracy SLA.
+
+> Archived 0.1 UI review notes (`UI_SPEC_REVIEW.md`, `manager_review/`) are
+> obsolete. **This README is the source of truth.**
 
 ---
 
@@ -56,33 +60,72 @@ Conversion Studio is a **PySide6 desktop workflow** around one job:
 
 ## Quick start (development)
 
-Requires **Python 3.11** (not 3.12+), **Ollama**, and the two workbooks (repo root is enough in dev).
+Requires **Python 3.11** (not 3.12+), **[Ollama](https://ollama.com/)**, and the two local
+workbooks at the repo root (they are **not** in git — copy them onto your machine):
+
+- `BMS_Test_Procedures_LB_6B_CR7.xlsx`
+- `TC2.xlsx`
+
+Or set `HIL_DATA_DIR` to a folder that contains them (or a `workbooks/` subfolder).
+
+### 1. One-time setup
+
+**macOS / Linux:**
 
 ```bash
+cd /path/to/TestCaseConversion
 python3.11 -m venv .venv
-source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
+source .venv/bin/activate
 python -m pip install -e ".[dev]"
-
-# Workbooks must be findable:
-#   BMS_Test_Procedures_LB_6B_CR7.xlsx
-#   TC2.xlsx
-# Or set HIL_DATA_DIR to a folder that contains them (or workbooks/ under it).
-
 ollama pull qwen3:4b               # fast demos (~15–30s/case when warm)
 # ollama pull qwen3:14b            # more reliable JSON (~1–2 min/case)
-ollama serve
-python -m hil_test_case_converter
 ```
 
-Windows PowerShell:
+**Windows PowerShell:**
 
 ```powershell
+cd C:\path\to\TestCaseConversion
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 ollama pull qwen3:4b
+```
+
+### 2. Open the GUI (every time)
+
+Start Ollama in one terminal, then launch Conversion Studio in another.
+
+**macOS / Linux:**
+
+```bash
+# Terminal A — keep this running
+ollama serve
+
+# Terminal B — opens the Conversion Studio window
+cd /path/to/TestCaseConversion
+source .venv/bin/activate
 python -m hil_test_case_converter
 ```
+
+**Windows PowerShell:**
+
+```powershell
+# Terminal A — keep this running
+ollama serve
+
+# Terminal B — opens the Conversion Studio window
+cd C:\path\to\TestCaseConversion
+.\.venv\Scripts\Activate.ps1
+python -m hil_test_case_converter
+```
+
+If the window does not appear, make sure you are **not** setting `QT_QPA_PLATFORM=offscreen`
+(that mode is for automated tests only).
+
+### 3. Smoke-check Convert
+
+Settings → pick **Qwen3 4B** or **14B** → Input → Impact Response rows **12–12** →
+Convert. Run activity should show each case’s duration as it finishes.
 
 ---
 
